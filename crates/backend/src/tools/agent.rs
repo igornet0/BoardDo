@@ -15,7 +15,7 @@ pub async fn execute(
     match normalize(type_id) {
         "tool.create" => {
             let req = parse_create(config)?;
-            Ok(svc.create_tool(req, "agent", ToolOrigin::Agent).await?)
+            Ok(svc.create_tool(req, boarddo_shared::v2::AGENT_PRINCIPAL, ToolOrigin::Agent).await?)
         }
         "tool.generate" => {
             let req: crate::tools::generate::GenerateToolRequest = serde_json::from_value(config.clone())
@@ -25,17 +25,17 @@ pub async fn execute(
         "tool.update" => {
             let name = str_field(config, "name").or_else(|_| str_field(config, "tool_id"))?;
             let req = parse_create(config)?;
-            Ok(svc.update_tool(&name, req, "agent").await?)
+            Ok(svc.update_tool(&name, req, boarddo_shared::v2::AGENT_PRINCIPAL).await?)
         }
         "tool.test" | "tool.test_tool" => {
             let name = tool_ref(config)?;
             let input = config.get("input").cloned().unwrap_or(json!({}));
-            Ok(svc.test_tool(&name, input).await?)
+            Ok(svc.test_tool_as(&name, input, &agent_run_context(config)?).await?)
         }
         "tool.run" => {
             let name = tool_ref(config)?;
             let input = config.get("input").cloned().unwrap_or(json!({}));
-            Ok(svc.run_tool(&name, input).await?)
+            Ok(svc.run_tool_as(&name, input, &agent_run_context(config)?).await?)
         }
         "tool.list" => {
             let tools = svc.list().await?;
@@ -67,7 +67,7 @@ pub async fn execute(
         }
         "tool.delete" => {
             let name = tool_ref(config)?;
-            Ok(svc.delete_tool(&name).await?)
+            Ok(svc.delete_tool(&name, boarddo_shared::v2::AGENT_PRINCIPAL).await?)
         }
         other => Err(format!("unknown tool op `{other}`")),
     }
@@ -147,4 +147,17 @@ fn parse_create(config: &Value) -> Result<CreateToolRequest, String> {
             .and_then(|v| serde_json::from_value(v.clone()).ok())
             .unwrap_or_default(),
     })
+}
+
+/// Agents run tools as the `agent` principal, never as the owner.
+fn agent_run_context(config: &Value) -> Result<crate::tools::service::RunContext, String> {
+    let key = match config.get("idempotency_key") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(k)) => Some(k.clone()),
+        Some(_) => return Err("idempotency_key must be a string".into()),
+    };
+    Ok(crate::tools::service::RunContext::new(
+        boarddo_shared::v2::AGENT_PRINCIPAL,
+        key,
+    ))
 }

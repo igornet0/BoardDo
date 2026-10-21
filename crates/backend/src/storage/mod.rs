@@ -14,14 +14,19 @@ use crate::triggers::schedule::{next_run_after, schedules_from_definition};
 pub(crate) mod content;
 mod analytics;
 mod custom_tools;
+mod execution_center;
 mod goals;
 mod ledger;
 mod marketing;
 mod objectives;
 mod sales;
+mod outreach;
+mod tool_grants;
 mod tool_journal;
 pub use ledger::GoalSpend;
+pub use outreach::{OutreachErrorEntry, SendReservation, suppression_key};
 pub use sales::DealFilter;
+pub use tool_grants::{RunClaim, RunReservation};
 pub use tool_journal::{JournalClaim, JournalEntry, JournalResolution};
 
 #[derive(Clone)]
@@ -347,6 +352,8 @@ impl Storage {
         self.migrate_ledger().await?;
         self.migrate_external_spend().await?;
         self.migrate_tool_journal().await?;
+        self.migrate_tool_grants().await?;
+        self.migrate_outreach().await?;
 
         Ok(())
     }

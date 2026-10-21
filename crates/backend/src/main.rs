@@ -2,6 +2,7 @@
 
 mod alertwim;
 mod api;
+mod auth;
 mod agent_runtime;
 mod content;
 mod connections;
@@ -61,6 +62,13 @@ async fn main() -> anyhow::Result<()> {
     if interrupted > 0 {
         tracing::warn!(interrupted, "tool calls interrupted by restart need manual resolution (/api/tool-journal)");
     }
+    // Tool runs left `running` by a crash have an unknown effect: they are
+    // marked interrupted and their idempotency keys are never re-executed.
+    let interrupted_runs = storage.interrupt_running_tool_runs(chrono::Utc::now()).await?;
+    if interrupted_runs > 0 {
+        tracing::warn!(interrupted_runs, "custom tool runs interrupted by restart");
+    }
+    storage.release_tool_schedule_leases().await?;
     ledger::init(storage.clone());
 
     let secrets_store = Arc::new(EncryptedSqliteSecretStore::from_env(
@@ -78,17 +86,18 @@ async fn main() -> anyhow::Result<()> {
     // TDLib clients are started on demand (armed Telegram scenarios or explicit
     // Connect) — not by restoring every desired_running account at boot.
 
-    let state = Arc::new(AppState::new(
-        storage,
-        secrets,
-        connections,
-        telegram.clone(),
-        data_dir,
-    ));
+    let api_auth = crate::auth::ApiAuth::from_env(&data_dir)?;
+    let mut app_state = AppState::new(storage, secrets, connections, telegram.clone(), data_dir);
+    app_state.auth = api_auth;
+    let state = Arc::new(app_state);
     scheduler::spawn_arc(state.clone());
     crate::agent_runtime::spawn_arc(state.clone());
     crate::objectives::recover(&state).await;
     crate::tools::runtime::init(&state.storage, &state.data_dir).await;
+    crate::tools::schedule::spawn(
+        Arc::new(crate::tools::service::ToolService::new(state.storage.clone())),
+        state.storage.clone(),
+    );
     crate::projecthub::init(state.storage.clone()).await;
     crate::projecthub::tracker::spawn(state.clone());
     crate::alertwim::init(state.clone()).await;

@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::execution::{RetryPolicy, run_guarded};
 use super::policy::evaluate_node_for_goal;
-use crate::api::run::spawn_execution;
+use crate::api::run::spawn_execution_scoped;
 use crate::engine::context::ExecutionContext;
 use crate::engine::registry::{NodeOutput, NodeRegistry};
 use crate::state::SharedState;
@@ -179,6 +179,10 @@ impl ToolGateway {
             | "tool.get"
             | "tool.find"
             | "tool.delete" => {
+                // `tool.run:<name>` entries restrict which custom tools run.
+                super::policy::goal_tool_scope(spec)
+                    .check_node(&call.type_id, &call.config)
+                    .map_err(|e| format!("policy: {e}"))?;
                 crate::tools::agent::execute(state, &call.type_id, &call.config).await
             }
             other => self.execute_node(state, spec, run, call, other).await,
@@ -205,6 +209,10 @@ impl ToolGateway {
             position: Position::default(),
             config: enrich_config(spec, type_id, &call.config),
         };
+        let scope = super::policy::goal_tool_scope(spec);
+        scope
+            .check_node(&node.type_id, &node.config)
+            .map_err(|e| format!("policy: {e}"))?;
 
         let trigger = json!({
             "goal_id": spec.id,
@@ -230,7 +238,8 @@ impl ToolGateway {
             crate::integrations::web::HttpWebGateway::from_env(),
         ))
         .with_browser(crate::integrations::browser::shared())
-        .with_custom_tools(state.custom_tools.clone());
+        .with_custom_tools(state.custom_tools.clone())
+        .with_tool_scope(Some(std::sync::Arc::new(scope)));
 
         let NodeOutput { data, .. } = handler.execute(&node, &mut ctx).await?;
         Ok(data)
@@ -372,9 +381,13 @@ pub fn preflight_workflow(
     def: &WorkflowDefinition,
     approved: bool,
 ) -> Result<(), String> {
+    let scope = super::policy::goal_tool_scope(spec);
     for node in &def.nodes {
         if lookup_tool(&node.type_id).is_some_and(|d| is_passive_kind(d.kind)) {
             continue;
+        }
+        if let Err(e) = scope.check_node(&node.type_id, &node.config) {
+            return Err(format!("policy: node `{}` ({}): {e}", node.id, node.type_id));
         }
         match evaluate_node_for_goal(spec, &node.type_id, approved) {
             RiskDecision::Allow => {}
@@ -456,7 +469,8 @@ async fn maybe_validate_run(
         }));
         let wait = config.get("wait").and_then(Value::as_bool).unwrap_or(true);
         preflight_workflow(spec, &wf.definition, approved)?;
-        let exec = run_and_maybe_wait(state, wf, trigger, wait).await?;
+        let scope = std::sync::Arc::new(super::policy::goal_tool_scope(spec));
+        let exec = run_and_maybe_wait(state, wf, trigger, wait, Some(scope)).await?;
         out["execution"] = exec;
     }
     let _ = crate::workflow::agent_ops::link_workflow(state, run.id, wf.id).await;
@@ -583,7 +597,14 @@ async fn workflow_run(
         "text": spec.text,
     }));
     let wait = config.get("wait").and_then(Value::as_bool).unwrap_or(true);
-    run_and_maybe_wait(state, &wf, trigger, wait).await
+    run_and_maybe_wait(
+        state,
+        &wf,
+        trigger,
+        wait,
+        Some(std::sync::Arc::new(super::policy::goal_tool_scope(spec))),
+    )
+    .await
 }
 
 async fn workflow_activate(
@@ -618,8 +639,9 @@ async fn run_and_maybe_wait(
     wf: &WorkflowRecord,
     trigger: Value,
     wait: bool,
+    scope: Option<std::sync::Arc<boarddo_shared::v2::ToolScope>>,
 ) -> Result<Value, String> {
-    let resp = spawn_execution(state, wf, trigger, "manual")
+    let resp = spawn_execution_scoped(state, wf, trigger, "manual", scope)
         .await
         .map_err(|e| e.to_string())?;
     if !wait {

@@ -289,6 +289,24 @@ impl Storage {
         row.map(row_to_spec).transpose()
     }
 
+    /// Goals whose runs created or adopted `workflow_id`; their tool
+    /// allowlists bind every execution of that workflow.
+    pub async fn list_goal_specs_for_workflow(
+        &self,
+        workflow_id: Uuid,
+    ) -> anyhow::Result<Vec<GoalSpec>> {
+        let rows: Vec<GoalSpecRow> = sqlx::query_as(
+            "SELECT gs.* FROM goal_specs gs WHERE gs.id IN (
+                SELECT gr.goal_id FROM goal_runs gr
+                JOIN goal_run_workflows w ON w.run_id = gr.id
+                WHERE w.workflow_id = ?)",
+        )
+        .bind(workflow_id.to_string())
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(row_to_spec).collect()
+    }
+
     pub async fn list_goal_specs(&self) -> anyhow::Result<Vec<GoalSpec>> {
         let rows: Vec<GoalSpecRow> =
             sqlx::query_as("SELECT * FROM goal_specs ORDER BY updated_at DESC")

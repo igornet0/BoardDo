@@ -4,14 +4,15 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use boarddo_shared::v2::{
-    CreateToolRequest, CustomTool, CustomToolVersion, ToolExecutionRecord, ToolOrigin,
-    ToolVersionStatus,
+    CreateToolRequest, CustomTool, CustomToolVersion, GrantDecision, OWNER_PRINCIPAL, ToolAction,
+    ToolAuditEntry, ToolExecutionRecord, ToolOrigin, ToolVersionStatus, decide_grant, role_allows,
+    validate_principal,
 };
 use chrono::Utc;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::storage::Storage;
+use crate::storage::{RunClaim, RunReservation, Storage};
 
 use super::builder::{self, BuildOutcome, ToolRepairer};
 use super::sandbox;
@@ -25,12 +26,22 @@ pub enum ToolError {
     /// The code did not pass its checks / tests; `details` has the build report.
     BuildFailed { message: String, details: Value },
     Internal(String),
+    /// The principal is not allowed to run this tool.
+    Forbidden(String),
+    /// A grant budget does not allow the run.
+    Exhausted(String),
+    /// The tool exists but has no runnable (ACTIVE) version.
+    VersionMissing(String),
 }
 
 impl ToolError {
     pub fn message(&self) -> &str {
         match self {
-            Self::NotFound(m) | Self::Conflict(m) | Self::Invalid(m) | Self::Internal(m) => m,
+            Self::NotFound(m) | Self::Conflict(m) | Self::Invalid(m)
+            | Self::Internal(m)
+            | Self::Forbidden(m)
+            | Self::Exhausted(m)
+            | Self::VersionMissing(m) => m,
             Self::BuildFailed { message, .. } => message,
         }
     }
@@ -49,6 +60,35 @@ impl From<ToolError> for String {
     fn from(e: ToolError) -> Self {
         e.to_string()
     }
+}
+
+const MAX_IDEMPOTENCY_KEY_LEN: usize = 256;
+
+/// Who runs a tool and under which idempotency key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunContext {
+    pub principal: String,
+    /// Same key + principal never executes twice.
+    pub idempotency_key: Option<String>,
+}
+
+impl RunContext {
+    pub fn owner() -> Self {
+        Self::new(OWNER_PRINCIPAL, None)
+    }
+
+    pub fn new(principal: impl Into<String>, idempotency_key: Option<String>) -> Self {
+        Self {
+            principal: principal.into(),
+            idempotency_key,
+        }
+    }
+}
+
+enum Admission {
+    Reserved(Uuid),
+    /// The key already finished; this is its stored response.
+    Replay(Value),
 }
 
 fn internal(e: impl std::fmt::Display) -> ToolError {
@@ -169,6 +209,11 @@ impl ToolService {
             .insert_custom_tool_version(&ver)
             .await
             .map_err(internal)?;
+        self.audit(&tool, created_by, "create", Some(ver.version), json!({
+            "origin": tool.origin,
+            "permissions": ver.permissions,
+        }))
+        .await?;
 
         Ok(json!({
             "tool": tool,
@@ -197,6 +242,7 @@ impl ToolService {
         if tool.origin == ToolOrigin::System {
             return Err(ToolError::Invalid("cannot modify SYSTEM tool".into()));
         }
+        self.authorize_manage(&tool, actor, ToolAction::Edit).await?;
         // The name is the identity; a new version keeps it.
         req.name = tool.name.clone();
 
@@ -244,7 +290,13 @@ impl ToolService {
             .await
             .map_err(internal)?;
 
-        let _ = actor;
+        let action = if outcome.activated { "update" } else { "update_failed" };
+        self.audit(&tool, actor, action, Some(ver.version), json!({
+            "status": ver.status,
+            "permissions": ver.permissions,
+            "failure": outcome.failure,
+        }))
+        .await?;
         Ok(json!({
             "tool": tool,
             "version": ver,
@@ -254,8 +306,19 @@ impl ToolService {
         }))
     }
 
-    pub async fn test_tool(&self, name_or_id: &str, input: Value) -> Result<Value, ToolError> {
+    /// Dry run in the sandbox: same permission and budget gate as a run,
+    /// no execution record.
+    pub async fn test_tool_as(
+        &self,
+        name_or_id: &str,
+        input: Value,
+        ctx: &RunContext,
+    ) -> Result<Value, ToolError> {
         let (tool, ver) = self.resolve_active_version(name_or_id).await?;
+        let run_id = match self.admit(&tool, &ver, ctx, "test").await? {
+            Admission::Reserved(id) => id,
+            Admission::Replay(v) => return Ok(v),
+        };
         let result = sandbox::execute_python(
             &ver.source_code,
             input,
@@ -263,19 +326,40 @@ impl ToolService {
             &ver.runtime_config,
         )
         .await;
-        Ok(json!({
+        let response = json!({
             "tool_id": tool.id,
             "version": ver.version,
             "result": sandbox_to_json(&result),
-        }))
+        });
+        self.storage
+            .finish_tool_run(run_id, None, result.duration_ms, &response, Utc::now())
+            .await
+            .map_err(internal)?;
+        Ok(response)
     }
 
+    #[cfg(test)]
     pub async fn run_tool(&self, name_or_id: &str, input: Value) -> Result<Value, ToolError> {
+        self.run_tool_as(name_or_id, input, &RunContext::owner()).await
+    }
+
+    /// Runs the active version on behalf of `ctx.principal`. Non-owner callers
+    /// need a live grant covering the version's permissions; the grant's daily
+    /// budgets are reserved before execution. A repeated idempotency key never
+    /// executes twice: a finished run returns its stored response, a run cut
+    /// off by a crash is refused because its effect is unknown.
+    pub async fn run_tool_as(
+        &self,
+        name_or_id: &str,
+        input: Value,
+        ctx: &RunContext,
+    ) -> Result<Value, ToolError> {
         let (tool, ver) = self.resolve_active_version(name_or_id).await?;
-        if ver.status != ToolVersionStatus::Active {
-            return Err(ToolError::Invalid("no ACTIVE version".into()));
-        }
         super::security::validate_requirements(&ver.requirements).map_err(ToolError::Invalid)?;
+        let run_id = match self.admit(&tool, &ver, ctx, "run").await? {
+            Admission::Reserved(id) => id,
+            Admission::Replay(v) => return Ok(v),
+        };
 
         let result = sandbox::execute_python(
             &ver.source_code,
@@ -286,6 +370,36 @@ impl ToolService {
         .await;
 
         let exec_id = Uuid::now_v7();
+        let response = if result.success {
+            json!({
+                "execution_id": exec_id,
+                "tool_id": tool.id,
+                "name": tool.name,
+                "version": ver.version,
+                "status": "success",
+                "duration_ms": result.duration_ms,
+                "output": result.output,
+                "logs": result.logs,
+            })
+        } else {
+            json!({
+                "execution_id": exec_id,
+                "tool_id": tool.id,
+                "version": ver.version,
+                "status": "failed",
+                "error_type": result.error_type,
+                "message": result.message,
+                "traceback": result.traceback,
+                "logs": result.logs,
+            })
+        };
+        // The ledger first: once the code ran, a retry with the same key must
+        // get this response back instead of executing again.
+        self.storage
+            .finish_tool_run(run_id, Some(exec_id), result.duration_ms, &response, Utc::now())
+            .await
+            .map_err(internal)?;
+
         let rec = ToolExecutionRecord {
             id: exec_id,
             tool_id: tool.id,
@@ -321,41 +435,152 @@ impl ToolService {
             .await
             .map_err(internal)?;
 
-        if result.success {
-            Ok(json!({
-                "execution_id": exec_id,
-                "tool_id": tool.id,
-                "name": tool.name,
-                "version": ver.version,
-                "status": "success",
-                "duration_ms": result.duration_ms,
-                "output": result.output,
-                "logs": result.logs,
-            }))
-        } else {
-            Ok(json!({
-                "execution_id": exec_id,
-                "tool_id": tool.id,
-                "version": ver.version,
-                "status": "failed",
-                "error_type": result.error_type,
-                "message": result.message,
-                "traceback": result.traceback,
-                "logs": result.logs,
-            }))
+        Ok(response)
+    }
+
+    /// Permission check + ledger reservation shared by run and test.
+    async fn admit(
+        &self,
+        tool: &CustomTool,
+        ver: &CustomToolVersion,
+        ctx: &RunContext,
+        kind: &'static str,
+    ) -> Result<Admission, ToolError> {
+        validate_principal(&ctx.principal).map_err(ToolError::Invalid)?;
+        if let Some(k) = &ctx.idempotency_key {
+            if k.trim().is_empty() || k.chars().count() > MAX_IDEMPOTENCY_KEY_LEN {
+                return Err(ToolError::Invalid(format!(
+                    "idempotency_key must be 1..={MAX_IDEMPOTENCY_KEY_LEN} characters"
+                )));
+            }
+        }
+        let now = Utc::now();
+        let grants = self
+            .storage
+            .list_tool_grants_for(tool.id, &ctx.principal)
+            .await
+            .map_err(internal)?;
+        let (grant_id, max_runs, max_ms) =
+            match decide_grant(&ctx.principal, &ver.permissions, tool.origin, &grants, now) {
+                GrantDecision::Allowed => (None, None, None),
+                GrantDecision::Granted(id) => {
+                    let g = grants
+                        .iter()
+                        .find(|g| g.id == id)
+                        .ok_or_else(|| internal("decided grant vanished"))?;
+                    (Some(id), g.max_runs_per_day, g.max_duration_ms_per_day)
+                }
+                GrantDecision::Denied(why) => return Err(ToolError::Forbidden(why)),
+            };
+        let run_id = Uuid::now_v7();
+        let claim = self
+            .storage
+            .reserve_tool_run(&RunReservation {
+                id: run_id,
+                tool_id: tool.id,
+                principal: ctx.principal.clone(),
+                grant_id,
+                idempotency_key: ctx.idempotency_key.clone(),
+                kind,
+                reserved_ms: u64::from(ver.runtime_config.timeout_secs) * 1000,
+                max_runs_per_day: max_runs,
+                max_duration_ms_per_day: max_ms,
+                now,
+            })
+            .await
+            .map_err(internal)?;
+        match claim {
+            RunClaim::Reserved => Ok(Admission::Reserved(run_id)),
+            RunClaim::Done(v) => Ok(Admission::Replay(v)),
+            RunClaim::InFlight => Err(ToolError::Conflict(
+                "a run with this idempotency_key is still executing".into(),
+            )),
+            RunClaim::Interrupted => Err(ToolError::Conflict(
+                "a run with this idempotency_key was interrupted; its effect is unknown, \
+                 check the tool's run ledger before retrying with a new key"
+                    .into(),
+            )),
+            RunClaim::KeyReused => Err(ToolError::Conflict(
+                "idempotency_key already used for another tool".into(),
+            )),
+            RunClaim::BudgetExceeded => Err(ToolError::Exhausted(format!(
+                "daily budget of the grant for `{}` is exhausted",
+                ctx.principal
+            ))),
         }
     }
 
-    pub async fn delete_tool(&self, name_or_id: &str) -> Result<Value, ToolError> {
+    pub async fn delete_tool(&self, name_or_id: &str, actor: &str) -> Result<Value, ToolError> {
         let tool = self.resolve_tool(name_or_id).await?;
         if tool.origin == ToolOrigin::System {
             return Err(ToolError::Invalid("cannot delete SYSTEM tool".into()));
         }
+        self.authorize_manage(&tool, actor, ToolAction::Administer).await?;
         self.storage
             .delete_custom_tool(tool.id)
             .await
             .map_err(internal)?;
+        self.audit(&tool, actor, "delete", None, json!({})).await?;
         Ok(json!({ "deleted": tool.id }))
+    }
+
+    /// Who may change a tool: the owner, the tool's creator, or a principal
+    /// holding a live grant whose role allows `action` (`editor` edits,
+    /// `owner` also deletes and manages grants). Running needs no role here;
+    /// it goes through [`decide_grant`].
+    pub async fn authorize_manage(
+        &self,
+        tool: &CustomTool,
+        actor: &str,
+        action: ToolAction,
+    ) -> Result<(), ToolError> {
+        validate_principal(actor).map_err(ToolError::Invalid)?;
+        if actor == OWNER_PRINCIPAL || tool.created_by == actor {
+            return Ok(());
+        }
+        let now = Utc::now();
+        let grants = self
+            .storage
+            .list_tool_grants_for(tool.id, actor)
+            .await
+            .map_err(internal)?;
+        if grants
+            .iter()
+            .any(|g| g.is_live(now) && role_allows(&g.role, action))
+        {
+            return Ok(());
+        }
+        Err(ToolError::Forbidden(format!(
+            "`{actor}` may not {} tool `{}`",
+            match action {
+                ToolAction::Edit => "modify",
+                ToolAction::Administer => "administer",
+            },
+            tool.name
+        )))
+    }
+
+    pub async fn audit(
+        &self,
+        tool: &CustomTool,
+        actor: &str,
+        action: &str,
+        version: Option<u32>,
+        summary: Value,
+    ) -> Result<(), ToolError> {
+        self.storage
+            .insert_tool_audit(&ToolAuditEntry {
+                id: Uuid::now_v7(),
+                tool_id: tool.id,
+                tool_name: tool.name.clone(),
+                actor: actor.to_string(),
+                action: action.to_string(),
+                version,
+                summary,
+                at: Utc::now(),
+            })
+            .await
+            .map_err(internal)
     }
 
     pub async fn resolve_tool(&self, name_or_id: &str) -> Result<CustomTool, ToolError> {
@@ -381,7 +606,15 @@ impl ToolService {
             .get_active_custom_tool_version(&tool)
             .await
             .map_err(internal)?
-            .ok_or_else(|| ToolError::Invalid("tool has no active version".to_string()))?;
+            .ok_or_else(|| {
+                ToolError::VersionMissing(format!("tool `{}` has no active version", tool.name))
+            })?;
+        if ver.status != ToolVersionStatus::Active {
+            return Err(ToolError::VersionMissing(format!(
+                "tool `{}` has no ACTIVE version",
+                tool.name
+            )));
+        }
         Ok((tool, ver))
     }
 }
@@ -424,13 +657,19 @@ fn sandbox_to_json(r: &sandbox::SandboxResult) -> Value {
 
 #[async_trait]
 pub trait CustomToolGateway: Send + Sync {
-    async fn run_by_name(&self, name: &str, input: Value) -> Result<Value, String>;
+    async fn run_by_name(&self, name: &str, input: Value, ctx: RunContext)
+    -> Result<Value, String>;
 }
 
 #[async_trait]
 impl CustomToolGateway for ToolService {
-    async fn run_by_name(&self, name: &str, input: Value) -> Result<Value, String> {
-        Ok(self.run_tool(name, input).await?)
+    async fn run_by_name(
+        &self,
+        name: &str,
+        input: Value,
+        ctx: RunContext,
+    ) -> Result<Value, String> {
+        Ok(self.run_tool_as(name, input, &ctx).await?)
     }
 }
 
@@ -438,7 +677,12 @@ pub struct NullCustomToolGateway;
 
 #[async_trait]
 impl CustomToolGateway for NullCustomToolGateway {
-    async fn run_by_name(&self, _name: &str, _input: Value) -> Result<Value, String> {
+    async fn run_by_name(
+        &self,
+        _name: &str,
+        _input: Value,
+        _ctx: RunContext,
+    ) -> Result<Value, String> {
         Err("custom tools not configured".into())
     }
 }

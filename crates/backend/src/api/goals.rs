@@ -396,7 +396,7 @@ async fn reject(
     resolve_approval(state, id, ApprovalDecision::Rejected).await
 }
 
-async fn resolve_approval(
+pub(crate) async fn resolve_approval(
     state: SharedState,
     id: Uuid,
     decision: ApprovalDecision,
@@ -414,6 +414,13 @@ async fn resolve_approval(
     a.resolved_at = Some(Utc::now());
     if !state.storage.resolve_pending_approval(&a).await.map_err(internal)? {
         return Err((StatusCode::CONFLICT, "already resolved".into()));
+    }
+
+    if a.tool_type_id == boarddo_shared::v2::ESCALATION_TOOL {
+        agent_runtime::resolve_escalation(&state, &a, decision == ApprovalDecision::Approved)
+            .await
+            .map_err(internal)?;
+        return Ok(Json(a));
     }
 
     if decision == ApprovalDecision::Approved {

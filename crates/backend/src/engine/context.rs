@@ -37,6 +37,9 @@ pub struct ExecutionContext {
     /// Call journal guarding single-execution nodes; `None` only in
     /// sandboxes / tests, where such nodes run unguarded.
     pub journal: Option<Arc<dyn super::journal::CallJournal>>,
+    /// Goal allowlists every node of this run is checked against right
+    /// before it executes; `None` when no goal governs the run.
+    pub tool_scope: Option<Arc<boarddo_shared::v2::ToolScope>>,
 }
 
 impl std::fmt::Debug for ExecutionContext {
@@ -49,6 +52,7 @@ impl std::fmt::Debug for ExecutionContext {
             .field("trigger_source", &self.trigger_source)
             .field("variables", &self.variables)
             .field("nodes", &self.nodes)
+            .field("tool_scope", &self.tool_scope)
             .finish_non_exhaustive()
     }
 }
@@ -88,7 +92,13 @@ impl ExecutionContext {
                 std::env::var("BOARDDO_DATA_DIR").unwrap_or_else(|_| "data".into()),
             ),
             journal: None,
+            tool_scope: None,
         }
+    }
+
+    pub fn with_tool_scope(mut self, scope: Option<Arc<boarddo_shared::v2::ToolScope>>) -> Self {
+        self.tool_scope = scope.filter(|s| !s.is_empty());
+        self
     }
 
     pub fn with_journal(mut self, journal: Option<Arc<dyn super::journal::CallJournal>>) -> Self {

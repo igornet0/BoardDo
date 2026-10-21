@@ -248,9 +248,18 @@ impl Executor {
                 }
                 _ => None,
             };
-            let settled = match &guard {
-                None => None,
-                Some((journal, key)) => {
+            // The goal allowlist is enforced here, right before the node
+            // runs, whatever path started the execution.
+            let denied = ctx.tool_scope.as_ref().and_then(|scope| {
+                scope
+                    .check_node(&node.type_id, &node.config)
+                    .err()
+                    .map(|e| format!("policy: node `{}` ({}): {e}", node.id, node.type_id))
+            });
+            let settled = match (&denied, &guard) {
+                (Some(e), _) => Some(Err(e.clone())),
+                (None, None) => None,
+                (None, Some((journal, key))) => {
                     match journal.claim(key, ctx.execution_id, &node.type_id).await {
                         Err(e) => Some(Err(format!(
                             "call journal unavailable, `{}` not executed: {e}",

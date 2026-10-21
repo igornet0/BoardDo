@@ -130,6 +130,32 @@ impl Engine {
         trigger_source: Option<&str>,
         on_event: Option<&EventSink>,
     ) -> ExecutionResult {
+        self.execute_scoped(
+            execution_id,
+            workflow_id,
+            workflow_version,
+            definition,
+            trigger,
+            trigger_source,
+            None,
+            on_event,
+        )
+        .await
+    }
+
+    /// Runs `definition` with every node checked against `tool_scope`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn execute_scoped(
+        &self,
+        execution_id: Uuid,
+        workflow_id: Uuid,
+        workflow_version: u32,
+        definition: &WorkflowDefinition,
+        trigger: Value,
+        trigger_source: Option<&str>,
+        tool_scope: Option<std::sync::Arc<boarddo_shared::v2::ToolScope>>,
+        on_event: Option<&EventSink>,
+    ) -> ExecutionResult {
         let ctx = ExecutionContext::with_source(
             execution_id,
             workflow_id,
@@ -144,7 +170,8 @@ impl Engine {
         .with_node_state(self.node_state.clone())
         .with_custom_tools(self.custom_tools.clone())
         .with_media(self.media.clone())
-        .with_journal(self.journal.clone());
+        .with_journal(self.journal.clone())
+        .with_tool_scope(tool_scope);
 
         if let Err(errors) = self.validate(definition) {
             let msg = format!("Workflow validation failed: {}", errors.join("; "));

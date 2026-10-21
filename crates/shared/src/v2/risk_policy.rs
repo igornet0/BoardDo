@@ -79,6 +79,118 @@ pub fn is_passive_kind(kind: NodeKind) -> bool {
     )
 }
 
+/// True when `type_id` (or its alias) is on `list`. An empty list allows all.
+/// A `tool.run:<name>` entry also admits the bare `tool.run` node.
+pub fn allowlist_allows(list: &[String], type_id: &str) -> bool {
+    if list.is_empty() {
+        return true;
+    }
+    let canonical = resolve_tool_alias(type_id);
+    list.iter().any(|t| {
+        let entry = t.split_once(':').map_or(t.as_str(), |(base, _)| base);
+        entry == type_id || entry == canonical || resolve_tool_alias(entry) == canonical
+    })
+}
+
+/// Tool ids that run a named custom tool; the name is checked separately.
+pub fn runs_named_tool(type_id: &str) -> bool {
+    matches!(resolve_tool_alias(type_id), "tool.run" | "tool.test")
+}
+
+/// Name of the custom tool a `tool.run`/`tool.test` node or call targets.
+pub fn named_tool_ref(config: &serde_json::Value) -> Option<&str> {
+    ["tool_name", "name", "tool_id", "tool"]
+        .iter()
+        .find_map(|k| config.get(*k).and_then(serde_json::Value::as_str))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+/// Checks a named custom-tool run against `list`. Entries of the form
+/// `tool.run:<name>` restrict which custom tools may run; with none of them
+/// any custom tool may run once `tool.run` itself is allowed.
+pub fn allowlist_allows_named(list: &[String], name: &str) -> bool {
+    let named: Vec<&str> = list
+        .iter()
+        .filter_map(|t| {
+            let (base, n) = t.split_once(':')?;
+            runs_named_tool(base).then_some(n.trim())
+        })
+        .collect();
+    named.is_empty() || named.contains(&name)
+}
+
+/// The tool allowlists that bind one execution: one entry per goal whose
+/// workflow this is. Every non-empty list must admit each acting node, so a
+/// workflow started from a goal (directly, by trigger, or nested through
+/// `workflow.run`/`tool.run`) can not reach tools the goal did not grant.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ToolScope {
+    allowlists: Vec<(String, Vec<String>)>,
+}
+
+impl ToolScope {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a goal's allowlist; an empty list adds no restriction.
+    pub fn push(&mut self, owner: impl Into<String>, list: Vec<String>) {
+        if !list.is_empty() {
+            self.allowlists.push((owner.into(), list));
+        }
+    }
+
+    pub fn with(mut self, owner: impl Into<String>, list: Vec<String>) -> Self {
+        self.push(owner, list);
+        self
+    }
+
+    /// No restriction at all.
+    pub fn is_empty(&self) -> bool {
+        self.allowlists.is_empty()
+    }
+
+    pub fn merge(&mut self, other: &ToolScope) {
+        for (o, l) in &other.allowlists {
+            if !self.allowlists.iter().any(|(eo, el)| eo == o && el == l) {
+                self.allowlists.push((o.clone(), l.clone()));
+            }
+        }
+    }
+
+    /// Checks one node before it runs. Passive nodes (triggers, data,
+    /// routing, debug) never act and are always allowed; unknown ids are
+    /// checked like any other so they can not slip through.
+    pub fn check_node(&self, type_id: &str, config: &serde_json::Value) -> Result<(), String> {
+        if self.is_empty() {
+            return Ok(());
+        }
+        let canonical = resolve_tool_alias(type_id);
+        if lookup_tool(canonical).is_some_and(|d| is_passive_kind(d.kind)) {
+            return Ok(());
+        }
+        for (owner, list) in &self.allowlists {
+            if !allowlist_allows(list, type_id) {
+                return Err(format!(
+                    "tool `{type_id}` is not in the allowlist of goal {owner}"
+                ));
+            }
+            if runs_named_tool(type_id) {
+                let Some(name) = named_tool_ref(config) else {
+                    return Err(format!("`{type_id}` without a tool name can not be checked"));
+                };
+                if !allowlist_allows_named(list, name) {
+                    return Err(format!(
+                        "custom tool `{name}` is not in the allowlist of goal {owner}"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 pub fn evaluate(req: &RiskRequest<'_>) -> RiskDecision {
     let decision = evaluate_raw(req);
     match decision {
@@ -110,10 +222,7 @@ fn evaluate_raw(req: &RiskRequest<'_>) -> RiskDecision {
     }
 
     if let Some(list) = req.allowlist
-        && !list.is_empty()
-        && !list.iter().any(|t| {
-            t == req.type_id || t == canonical || resolve_tool_alias(t) == canonical
-        })
+        && !allowlist_allows(list, req.type_id)
     {
         return RiskDecision::Deny(format!(
             "tool `{}` is not in the goal allowlist",
@@ -246,6 +355,53 @@ mod tests {
         let mut r = req("telegram.publish", &b, &[], 3);
         r.allowlist = Some(&list);
         assert_eq!(evaluate(&r), RiskDecision::Allow);
+        let mut r = req("web.search", &b, &[], 3);
+        r.allowlist = Some(&list);
+        assert!(matches!(evaluate(&r), RiskDecision::Deny(m) if m.contains("allowlist")));
+    }
+
+    #[test]
+    fn scope_checks_every_goal_and_named_tools() {
+        let empty = ToolScope::new().with("g0", vec![]);
+        assert!(empty.is_empty());
+        assert!(empty.check_node("shell.exec", &serde_json::json!({})).is_ok());
+
+        let scope = ToolScope::new()
+            .with("g1", vec!["web.search".into(), "tool.run:summarize".into()])
+            .with("g2", vec!["web.search".into(), "tool.run".into()]);
+        assert!(scope.check_node("web.search", &serde_json::json!({})).is_ok());
+        // Passive routing nodes never act.
+        assert!(scope.check_node("trigger.manual", &serde_json::json!({})).is_ok());
+        let e = scope.check_node("http.request", &serde_json::json!({})).unwrap_err();
+        assert!(e.contains("g1"), "{e}");
+        assert!(scope
+            .check_node("tool.run", &serde_json::json!({"tool_name": "summarize"}))
+            .is_ok());
+        // Alias of tool.run is checked the same way.
+        let e = scope
+            .check_node("python.run", &serde_json::json!({"name": "exfiltrate"}))
+            .unwrap_err();
+        assert!(e.contains("exfiltrate"), "{e}");
+        assert!(scope.check_node("tool.run", &serde_json::json!({})).is_err());
+        // A goal that does not list tool.run at all denies it even if another allows it.
+        let only_g2 = ToolScope::new()
+            .with("g2", vec!["tool.run".into()])
+            .with("g3", vec!["web.search".into()]);
+        assert!(only_g2
+            .check_node("tool.run", &serde_json::json!({"name": "x"}))
+            .is_err());
+    }
+
+    #[test]
+    fn named_entry_admits_bare_tool_run_in_evaluate() {
+        let b = budget();
+        let list = vec!["tool.run:summarize".to_string()];
+        assert!(allowlist_allows(&list, "tool.run"));
+        assert!(allowlist_allows(&list, "run_tool"));
+        assert!(!allowlist_allows(&list, "tool.create"));
+        assert!(allowlist_allows_named(&list, "summarize"));
+        assert!(!allowlist_allows_named(&list, "other"));
+        assert!(allowlist_allows_named(&["tool.run".to_string()], "other"));
         let mut r = req("web.search", &b, &[], 3);
         r.allowlist = Some(&list);
         assert!(matches!(evaluate(&r), RiskDecision::Deny(m) if m.contains("allowlist")));

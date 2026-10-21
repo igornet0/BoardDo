@@ -356,6 +356,7 @@ impl RuntimeSupervisor {
                         payload: event.payload.clone(),
                         source: crate::triggers::TriggerSource::Schedule,
                         schedule_node_id: None,
+            tool_scope: None,
                     }
                 }
             }

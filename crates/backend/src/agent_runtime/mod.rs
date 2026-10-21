@@ -9,7 +9,7 @@ mod tools;
 pub(crate) mod execution;
 
 pub use supervisor::spawn_arc;
-pub use tick::execute_approved_tool;
+pub use tick::{execute_approved_tool, resolve_escalation};
 pub use marketing::process_inbound;
 
 #[cfg(test)]

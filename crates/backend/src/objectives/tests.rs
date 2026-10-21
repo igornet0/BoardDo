@@ -29,7 +29,29 @@ pub(crate) async fn test_state() -> SharedState {
     telegram_store.migrate().await.unwrap();
     let data_dir = PathBuf::from(&dir);
     let (telegram, _) = TelegramEngine::with_mock(telegram_store, data_dir.clone());
-    Arc::new(AppState::new(storage, secrets_dyn, connections, Arc::new(telegram), data_dir))
+    let mut state = AppState::new(storage, secrets_dyn, connections, Arc::new(telegram), data_dir);
+    state.auth = crate::auth::ApiAuth::empty()
+        .with_token(boarddo_shared::v2::OWNER_PRINCIPAL, OWNER_TEST_TOKEN)
+        .and_then(|a| a.with_token(boarddo_shared::v2::AGENT_PRINCIPAL, AGENT_TEST_TOKEN))
+        .and_then(|a| a.with_token(OTHER_TEST_PRINCIPAL, OTHER_TEST_TOKEN))
+        .unwrap();
+    Arc::new(state)
+}
+
+/// API tokens configured by [`test_state`].
+pub(crate) const OWNER_TEST_TOKEN: &str = "test-owner-token-0123456789abcdef";
+pub(crate) const AGENT_TEST_TOKEN: &str = "test-agent-token-0123456789abcdef";
+pub(crate) const OTHER_TEST_PRINCIPAL: &str = "integration:other";
+pub(crate) const OTHER_TEST_TOKEN: &str = "test-other-token-0123456789abcdef";
+
+/// A client that authenticates every request with `token`.
+pub(crate) fn authed_client(token: &str) -> reqwest::Client {
+    let mut h = reqwest::header::HeaderMap::new();
+    h.insert(
+        reqwest::header::AUTHORIZATION,
+        reqwest::header::HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    reqwest::Client::builder().default_headers(h).build().unwrap()
 }
 
 #[derive(Default)]

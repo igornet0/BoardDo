@@ -2,7 +2,7 @@
 
 use boarddo_shared::v2::{
     GoalRun, GoalSpec, PlannedToolCall, RiskDecision, RiskRequest, autonomy_from_constraints,
-    evaluate, lookup_tool, resolve_tool_alias, tool_counts_as_action,
+    ToolScope, evaluate, lookup_tool, resolve_tool_alias, tool_counts_as_action,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,11 +52,19 @@ pub fn evaluate_for_goal(spec: &GoalSpec, type_id: &str, approved: bool) -> Risk
     evaluate_goal_request(spec, type_id, Some(&allowlist), approved)
 }
 
-/// Risk check for a node inside a goal's workflow. The goal allowlist names
-/// agent-level tools, so it does not apply to nodes; capabilities, autonomy
-/// and approvals do.
+/// Risk check for a node inside a goal's workflow: capabilities, autonomy
+/// and approvals. The goal allowlist is enforced separately per node (with
+/// its config) through [`goal_tool_scope`], so it binds nodes at every level.
 pub fn evaluate_node_for_goal(spec: &GoalSpec, type_id: &str, approved: bool) -> RiskDecision {
     evaluate_goal_request(spec, type_id, None, approved)
+}
+
+/// The goal's `tools` allowlist as a scope; empty means unrestricted.
+pub fn goal_tool_scope(spec: &GoalSpec) -> ToolScope {
+    ToolScope::new().with(
+        format!("goal:{}", spec.id),
+        spec.tools.iter().map(|t| t.type_id.clone()).collect(),
+    )
 }
 
 fn evaluate_goal_request(

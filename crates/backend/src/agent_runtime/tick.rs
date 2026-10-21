@@ -2,7 +2,8 @@
 
 use boarddo_shared::v2::{
     AgentApproval, AgentAuditEntry, Experiment, ExperimentDecision, GoalRun, GoalRunStatus,
-    GoalRuntimeEvent, GoalSpec, PlannedToolCall, parse_needs_approval, tool_counts_as_action,
+    ESCALATION_CAPABILITY, ESCALATION_TOOL, GoalRuntimeEvent, GoalSpec, PlannedToolCall,
+    ReplanDecision, TickOutcome, parse_needs_approval, tool_counts_as_action,
 };
 use boarddo_shared::v2::ApprovalDecision;
 use chrono::{Duration, Utc};
@@ -59,6 +60,15 @@ pub async fn run_tick(state: &SharedState, spec: GoalSpec, mut run: GoalRun) -> 
                 status: run.status,
             });
             audit(state, run.id, "budget.exhausted", Some(&reason), None).await?;
+            // The user decides whether to raise the budget; the run stays paused.
+            audit(
+                state,
+                run.id,
+                "escalation",
+                Some(&format!("budget exhausted: {reason}")),
+                Some(json!({ "kind": "budget" })),
+            )
+            .await?;
             return Ok(());
         }
     }
@@ -96,6 +106,10 @@ pub async fn run_tick(state: &SharedState, spec: GoalSpec, mut run: GoalRun) -> 
         .map(|m| format!("{}={}", m.key, m.value))
         .collect::<Vec<_>>()
         .join("\n");
+
+    if let Some(reason) = &run.replan.last_reason {
+        memory_summary = format!("replan: {reason}\n{memory_summary}");
+    }
 
     let exec_notes = observe_executions(state, &run).await.unwrap_or_default();
     if !exec_notes.is_empty() {
@@ -174,9 +188,11 @@ pub async fn run_tick(state: &SharedState, spec: GoalSpec, mut run: GoalRun) -> 
         run.actions_today = 0;
     }
 
+    let (mut succeeded, mut failed, mut denied) = (0u32, 0u32, 0u32);
     for call in &plan.tool_calls {
         match check_tool(&spec, &run, call) {
             PolicyDecision::Deny(reason) => {
+                denied += 1;
                 state.emit_goal(GoalRuntimeEvent::Act {
                     run_id: run.id,
                     tool_type: call.type_id.clone(),
@@ -199,6 +215,7 @@ pub async fn run_tick(state: &SharedState, spec: GoalSpec, mut run: GoalRun) -> 
             PolicyDecision::Allow => {
                 match gateway.execute(state, &spec, &run, call).await {
                     Ok(output) => {
+                        succeeded += 1;
                         if tool_counts_as_action(&call.type_id) {
                             run.actions_today += 1;
                         }
@@ -234,6 +251,7 @@ pub async fn run_tick(state: &SharedState, spec: GoalSpec, mut run: GoalRun) -> 
                         run.status = GoalRunStatus::WaitingApproval;
                     }
                     Err(err) => {
+                        failed += 1;
                         if tool_counts_as_action(&call.type_id) {
                             run.actions_today += 1;
                         }
@@ -271,6 +289,23 @@ pub async fn run_tick(state: &SharedState, spec: GoalSpec, mut run: GoalRun) -> 
         }
     }
 
+    if run.status == GoalRunStatus::Running {
+        let exps = state.storage.list_experiments(run.id).await?;
+        let outcome = TickOutcome {
+            ticks_done: run.tick_count + 1,
+            succeeded,
+            failed,
+            denied,
+            current: run.current,
+            all_experiments_rejected: !exps.is_empty()
+                && exps.iter().all(|e| {
+                    matches!(e.decision, ExperimentDecision::Pivot | ExperimentDecision::Stop)
+                }),
+        };
+        let decision = run.replan.evaluate(&spec.policy.replan, &outcome);
+        apply_replan_decision(state, &spec, &mut run, decision).await?;
+    }
+
     run.tick_count += 1;
     run.last_tick_at = Some(Utc::now());
     run.next_tick_at = Some(Utc::now() + Duration::seconds(spec.tick_interval_secs.max(5) as i64));
@@ -292,6 +327,115 @@ pub async fn run_tick(state: &SharedState, spec: GoalSpec, mut run: GoalRun) -> 
     )
     .await?;
 
+    Ok(())
+}
+
+async fn apply_replan_decision(
+    state: &SharedState,
+    spec: &GoalSpec,
+    run: &mut GoalRun,
+    decision: ReplanDecision,
+) -> anyhow::Result<()> {
+    match decision {
+        ReplanDecision::Continue => {}
+        ReplanDecision::Replan(reason) => {
+            audit(
+                state,
+                run.id,
+                "replan",
+                Some(&reason),
+                Some(json!({ "replans": run.replan.replans })),
+            )
+            .await?;
+        }
+        ReplanDecision::Escalate(reason) => {
+            let approval = AgentApproval {
+                id: Uuid::now_v7(),
+                run_id: run.id,
+                goal_id: spec.id,
+                title: "Goal needs a decision".into(),
+                description: Some(format!(
+                    "{reason}. Approve to continue with a new approach, reject to stop the run."
+                )),
+                capability: ESCALATION_CAPABILITY.into(),
+                tool_type_id: ESCALATION_TOOL.into(),
+                payload: json!({ "reason": reason, "replan": run.replan }),
+                status: ApprovalDecision::Pending,
+                created_at: Utc::now(),
+                resolved_at: None,
+            };
+            state.storage.insert_approval(&approval).await?;
+            state.emit_goal(GoalRuntimeEvent::ApprovalRequested {
+                run_id: run.id,
+                approval_id: approval.id,
+                title: approval.title.clone(),
+            });
+            run.status = GoalRunStatus::WaitingApproval;
+            state.emit_goal(GoalRuntimeEvent::StatusChanged {
+                run_id: run.id,
+                status: run.status,
+            });
+            audit(
+                state,
+                run.id,
+                "escalation",
+                Some(&reason),
+                Some(json!({ "approval_id": approval.id, "escalations": run.replan.escalations })),
+            )
+            .await?;
+        }
+        ReplanDecision::Stop(reason) => {
+            run.status = GoalRunStatus::Failed;
+            run.error = Some(reason.clone());
+            run.finished_at = Some(Utc::now());
+            state.emit_goal(GoalRuntimeEvent::StatusChanged {
+                run_id: run.id,
+                status: run.status,
+            });
+            audit(state, run.id, "replan.stop", Some(&reason), None).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Resolves an escalation approval: approve gives the run a fresh window,
+/// reject stops it. Never executes a tool.
+pub async fn resolve_escalation(
+    state: &SharedState,
+    approval: &AgentApproval,
+    approved: bool,
+) -> anyhow::Result<()> {
+    let Some(mut run) = state.storage.get_goal_run(approval.run_id).await? else {
+        return Ok(());
+    };
+    if matches!(
+        run.status,
+        GoalRunStatus::Succeeded | GoalRunStatus::Failed | GoalRunStatus::Stopped
+    ) {
+        return Ok(());
+    }
+    if approved {
+        run.replan.acknowledge_escalation();
+        run.status = GoalRunStatus::Running;
+        run.error = None;
+        run.next_tick_at = Some(Utc::now());
+        audit(state, run.id, "escalation.continue", None, None).await?;
+    } else {
+        let reason = approval
+            .payload
+            .get("reason")
+            .and_then(Value::as_str)
+            .unwrap_or("goal unreachable");
+        run.status = GoalRunStatus::Stopped;
+        run.error = Some(format!("escalation rejected: {reason}"));
+        run.finished_at = Some(Utc::now());
+        audit(state, run.id, "escalation.stop", Some(reason), None).await?;
+    }
+    state.storage.update_goal_run(&run).await?;
+    state.emit_goal(GoalRuntimeEvent::StatusChanged {
+        run_id: run.id,
+        status: run.status,
+    });
     Ok(())
 }
 

@@ -50,6 +50,9 @@ pub struct TriggerContext {
     pub source: TriggerSource,
     /// Optional schedule node that fired (for schedule source).
     pub schedule_node_id: Option<String>,
+    /// Tool allowlists inherited from the caller (a goal or an outer run).
+    /// Merged with the allowlists of every goal linked to the workflow.
+    pub tool_scope: Option<std::sync::Arc<boarddo_shared::v2::ToolScope>>,
 }
 
 impl TriggerContext {
@@ -58,6 +61,7 @@ impl TriggerContext {
             payload,
             source: TriggerSource::Manual,
             schedule_node_id: None,
+            tool_scope: None,
         }
     }
 
@@ -66,6 +70,7 @@ impl TriggerContext {
             payload,
             source: TriggerSource::Webhook,
             schedule_node_id: None,
+            tool_scope: None,
         }
     }
 
@@ -76,6 +81,7 @@ impl TriggerContext {
             }),
             source: TriggerSource::Schedule,
             schedule_node_id: Some(node_id.into()),
+            tool_scope: None,
         }
     }
 
@@ -84,6 +90,7 @@ impl TriggerContext {
             payload,
             source: TriggerSource::TelegramUser,
             schedule_node_id: None,
+            tool_scope: None,
         }
     }
 }
@@ -101,6 +108,29 @@ pub trait Trigger: Send + Sync {
         wf: &WorkflowRecord,
         ctx: TriggerContext,
     ) -> anyhow::Result<RunWorkflowResponse>;
+}
+
+/// The allowlists binding a run of `workflow_id`: the inherited scope plus
+/// the `tools` of every goal the workflow belongs to. Storage errors fail
+/// closed. `None` means unrestricted.
+pub async fn effective_tool_scope(
+    state: &SharedState,
+    workflow_id: Uuid,
+    inherited: Option<&boarddo_shared::v2::ToolScope>,
+) -> anyhow::Result<Option<std::sync::Arc<boarddo_shared::v2::ToolScope>>> {
+    let mut scope = inherited.cloned().unwrap_or_default();
+    let specs = state
+        .storage
+        .list_goal_specs_for_workflow(workflow_id)
+        .await
+        .map_err(|e| anyhow::anyhow!("policy: can not load goal allowlists: {e}"))?;
+    for spec in specs {
+        scope.push(
+            format!("goal:{}", spec.id),
+            spec.tools.iter().map(|t| t.type_id.clone()).collect(),
+        );
+    }
+    Ok((!scope.is_empty()).then(|| std::sync::Arc::new(scope)))
 }
 
 /// Shared fire implementation used by Manual / Webhook / Schedule.
@@ -129,6 +159,15 @@ pub async fn fire_execution(
     }
     if let Err(e) = check_catalog(&wf.definition) {
         anyhow::bail!(e);
+    }
+    let tool_scope = effective_tool_scope(state, wf.id, ctx.tool_scope.as_deref()).await?;
+    if let Some(scope) = &tool_scope {
+        // Refuse up front instead of failing mid-run.
+        for node in &wf.definition.nodes {
+            if let Err(e) = scope.check_node(&node.type_id, &node.config) {
+                anyhow::bail!("policy: node `{}` ({}): {e}", node.id, node.type_id);
+            }
+        }
     }
 
     let execution_id = Uuid::now_v7();
@@ -197,13 +236,14 @@ pub async fn fire_execution(
         });
 
         let result = engine
-            .execute_with_source(
+            .execute_scoped(
                 execution_id,
                 workflow_id,
                 workflow_version,
                 &definition,
                 trigger.clone(),
                 Some(&source),
+                tool_scope,
                 Some(&sink),
             )
             .await;

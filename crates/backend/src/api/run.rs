@@ -11,15 +11,30 @@ pub async fn spawn_execution(
     trigger: Value,
     trigger_source: &str,
 ) -> anyhow::Result<RunWorkflowResponse> {
-    let ctx = match trigger_source {
+    spawn_execution_scoped(state, wf, trigger, trigger_source, None).await
+}
+
+/// Like [`spawn_execution`], with an inherited tool allowlist scope that
+/// every node of the run (and of runs it starts) must satisfy, on top of
+/// the allowlists of the goals the workflow belongs to.
+pub async fn spawn_execution_scoped(
+    state: &SharedState,
+    wf: &WorkflowRecord,
+    trigger: Value,
+    trigger_source: &str,
+    tool_scope: Option<std::sync::Arc<boarddo_shared::v2::ToolScope>>,
+) -> anyhow::Result<RunWorkflowResponse> {
+    let mut ctx = match trigger_source {
         "webhook" => TriggerContext::webhook(trigger),
         "schedule" => TriggerContext {
             payload: trigger,
             source: crate::triggers::TriggerSource::Schedule,
             schedule_node_id: None,
+            tool_scope: None,
         },
         _ => TriggerContext::manual(trigger),
     };
+    ctx.tool_scope = tool_scope;
 
     match ctx.source {
         crate::triggers::TriggerSource::Manual => ManualTriggerIngress.fire(state, wf, ctx).await,

@@ -2,7 +2,7 @@ mod agent;
 mod browser;
 mod connections;
 mod executions;
-mod goals;
+pub(crate) mod goals;
 mod health;
 mod ingress;
 mod media;
@@ -10,6 +10,7 @@ mod objectives;
 mod analytics;
 mod journal;
 mod ledger;
+mod execution_center;
 mod sales;
 mod projecthub;
 mod alertwim;
@@ -187,6 +188,16 @@ pub fn router(state: SharedState) -> Router {
                 .route("/api/tools/generate", post(tools::generate))
                 .route("/api/tools/runtime", get(tools::runtime).put(tools::set_runtime))
                 .route("/api/tools/runtime/venv", post(tools::create_venv))
+                .route("/api/tools/schedules", get(tools::list_schedules).post(tools::create_schedule))
+                .route("/api/tools/schedules/tick", post(tools::tick_schedules))
+                .route(
+                    "/api/tools/schedules/{id}",
+                    put(tools::update_schedule).delete(tools::delete_schedule),
+                )
+                .route("/api/tools/grants/{grant_id}", axum::routing::delete(tools::revoke_grant))
+                .route("/api/tools/{id}/grants", get(tools::list_grants).post(tools::create_grant))
+                .route("/api/tools/{id}/runs", get(tools::list_runs))
+                .route("/api/tools/{id}/audit", get(tools::list_audit))
                 .route("/api/tools/{id}", get(tools::get).put(tools::update).delete(tools::delete))
                 .route("/api/tools/{id}/run", post(tools::run))
                 .route("/api/tools/{id}/test", post(tools::test_run))
@@ -198,6 +209,7 @@ pub fn router(state: SharedState) -> Router {
         .nest("/api", objectives::router())
         .nest("/api", sales::router())
         .nest("/api", ledger::router())
+        .nest("/api", execution_center::router())
         .nest("/api", analytics::router())
         .nest("/api", journal::router())
         .nest("/api", projecthub::router())

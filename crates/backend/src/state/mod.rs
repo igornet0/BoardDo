@@ -30,6 +30,8 @@ pub struct AppState {
     pub custom_tools: Arc<dyn CustomToolGateway>,
     pub media: MediaStore,
     pub data_dir: PathBuf,
+    /// Bearer token → principal; empty refuses every authenticated route.
+    pub auth: crate::auth::ApiAuth,
 }
 
 impl AppState {
@@ -67,6 +69,7 @@ impl AppState {
             custom_tools,
             media,
             data_dir,
+            auth: crate::auth::ApiAuth::empty(),
         }
     }
 
