@@ -6,6 +6,7 @@ import {
   IconFlag,
   IconFolder,
   IconHub,
+  IconLog,
   IconMoon,
   IconPlug,
   IconRadio,
@@ -23,6 +24,7 @@ import {
 
 export type RailTarget =
   | 'projects'
+  | 'notes'
   | 'scenarios'
   | 'objectives'
   | 'sales'
@@ -49,6 +51,7 @@ interface Props {
 
 const MAIN: { id: RailTarget; key: MessageKey; icon: ReactNode }[] = [
   { id: 'projects', key: 'nav.projects', icon: <IconFolder size={18} /> },
+  { id: 'notes', key: 'nav.notes', icon: <IconLog size={18} /> },
   { id: 'scenarios', key: 'nav.scenarios', icon: <IconTemplate size={18} /> },
   { id: 'objectives', key: 'nav.objectives', icon: <IconFlag size={18} /> },
   { id: 'sales', key: 'nav.sales', icon: <IconSales size={18} /> },

@@ -18,12 +18,14 @@ mod execution_center;
 mod goals;
 mod ledger;
 mod marketing;
+mod notes;
 mod objectives;
 mod sales;
 mod outreach;
 mod tool_grants;
 mod tool_journal;
 pub use ledger::GoalSpend;
+pub use notes::{NoteBlock, NoteTopic};
 pub use outreach::{OutreachErrorEntry, SendReservation, suppression_key};
 pub use sales::DealFilter;
 pub use tool_grants::{RunClaim, RunReservation};
@@ -354,6 +356,7 @@ impl Storage {
         self.migrate_tool_journal().await?;
         self.migrate_tool_grants().await?;
         self.migrate_outreach().await?;
+        self.migrate_notes().await?;
 
         Ok(())
     }

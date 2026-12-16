@@ -11,6 +11,7 @@ mod ingress;
 mod integrations;
 mod ledger;
 mod objectives;
+mod outreach;
 mod projecthub;
 mod routing;
 mod runtime;
@@ -102,6 +103,7 @@ async fn main() -> anyhow::Result<()> {
     crate::projecthub::tracker::spawn(state.clone());
     crate::alertwim::init(state.clone()).await;
     telegram_automation::spawn(state.clone());
+    crate::outreach::inbound::spawn(state.clone());
     if let Err(err) = state.runtime.restore(&state).await {
         tracing::error!(error = %err, "runtime.restore_failed");
     }

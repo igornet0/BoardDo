@@ -259,6 +259,8 @@ static CATALOG: &[ToolDescriptor] = &[
     node("telegram.send_message", caps::TELEGRAM_WRITE, K::Action)
         .external()
         .not_idempotent()
+        // `draft_id` routes to the outreach gate (approved drafts only).
+        .opt(&["draft_id"])
         .fails(NET_AUTH),
     node("telegram.send_photo", caps::TELEGRAM_WRITE, K::Action)
         .external()
@@ -401,6 +403,36 @@ static CATALOG: &[ToolDescriptor] = &[
     gw("analytics.campaign_metrics", caps::RESEARCH_WRITE)
         .aliases(&["analytics.query"])
         .read_only(),
+    // ── telegram outreach ────────────────────────────────────────────────
+    gw("telegram.discover_communities", caps::RESEARCH_WRITE)
+        .req(&["campaign_id", "communities"])
+        .fails(LOOKUP),
+    gw("telegram.analyze_public_content", caps::TELEGRAM_READ)
+        .req(&["campaign_id", "posts"])
+        .fails(LOOKUP),
+    gw("leads.create_or_update", caps::RESEARCH_WRITE)
+        .req(&["campaign_id"])
+        .outputs(&["lead", "created", "changed"])
+        .fails(LOOKUP),
+    gw("leads.qualify", caps::RESEARCH_WRITE)
+        .no_action()
+        .req(&["lead_id|campaign_id"])
+        .fails(LOOKUP),
+    gw("telegram.create_message_draft", caps::RESEARCH_WRITE)
+        .req(&["campaign_id", "channel", "text"])
+        .opt(&["lead_id", "community_id", "rationale", "reply_to_message_id"])
+        .fails(LOOKUP),
+    gw("telegram.process_incoming", caps::TELEGRAM_READ)
+        .req(&["connection_id"])
+        .fails(NET_AUTH),
+    gw("crm.update_lead", caps::RESEARCH_WRITE)
+        .req(&["lead_id"])
+        .opt(&["stage", "note", "add_restrictions", "opt_out", "idempotency_key"])
+        .fails(LOOKUP),
+    gw("crm.get_outreach_metrics", caps::RESEARCH_WRITE)
+        .read_only()
+        .req(&["campaign_id"])
+        .fails(LOOKUP),
     // ── custom python tools ──────────────────────────────────────────────
     gw("tool.create", caps::TOOL_BUILD)
         .aliases(&["python.create", "create_tool"])
@@ -721,6 +753,14 @@ mod tests {
             ("analytics.campaign_metrics", caps::RESEARCH_WRITE),
             ("analytics.query", caps::RESEARCH_WRITE),
             ("analytics.read", caps::ARTIFACT_WRITE),
+            ("telegram.discover_communities", caps::RESEARCH_WRITE),
+            ("telegram.analyze_public_content", caps::TELEGRAM_READ),
+            ("leads.create_or_update", caps::RESEARCH_WRITE),
+            ("leads.qualify", caps::RESEARCH_WRITE),
+            ("telegram.create_message_draft", caps::RESEARCH_WRITE),
+            ("telegram.process_incoming", caps::TELEGRAM_READ),
+            ("crm.update_lead", caps::RESEARCH_WRITE),
+            ("crm.get_outreach_metrics", caps::RESEARCH_WRITE),
             ("workflow.list", caps::WORKFLOW_EDIT),
             ("workflow.get", caps::WORKFLOW_EDIT),
             ("workflow.create", caps::WORKFLOW_EDIT),
@@ -781,6 +821,8 @@ mod tests {
             "analytics.query",
             "lead.score",
             "conversation.classify",
+            "leads.qualify",
+            "crm.get_outreach_metrics",
         ] {
             assert!(!counts(id), "{id} must not count");
         }
@@ -793,6 +835,9 @@ mod tests {
             "publish.send",
             "tool.run",
             "lead.create",
+            "leads.create_or_update",
+            "telegram.create_message_draft",
+            "crm.update_lead",
             "totally.unknown",
         ] {
             assert!(counts(id), "{id} must count");
@@ -830,6 +875,29 @@ mod tests {
             assert!(d.irreversible && !d.idempotent, "{id}");
         }
         assert!(CATALOG.iter().filter(|d| d.irreversible).all(|d| !d.idempotent));
+    }
+
+    #[test]
+    fn outreach_tools_are_catalogued_with_inputs() {
+        let send = lookup_tool("telegram.send_message").unwrap();
+        assert!(send.optional_inputs.contains(&"draft_id"));
+        assert_eq!(send.side_effect, SideEffect::External);
+        let q = lookup_tool("leads.qualify").unwrap();
+        assert!(missing_required_inputs(q, &json!({"campaign_id": "c"})).is_empty());
+        assert!(missing_required_inputs(q, &json!({"lead_id": "l"})).is_empty());
+        assert_eq!(missing_required_inputs(q, &json!({})).len(), 1);
+        let m = lookup_tool("crm.get_outreach_metrics").unwrap();
+        assert_eq!(m.side_effect, SideEffect::None);
+        for id in [
+            "telegram.discover_communities",
+            "telegram.analyze_public_content",
+            "leads.create_or_update",
+            "telegram.create_message_draft",
+            "telegram.process_incoming",
+            "crm.update_lead",
+        ] {
+            assert!(lookup_tool(id).is_some_and(|d| d.available), "{id}");
+        }
     }
 
     #[test]

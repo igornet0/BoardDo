@@ -5,6 +5,10 @@
 //! persistence in `storage/outreach.rs`.
 
 pub mod bot_api;
+pub mod campaigns;
+pub mod drafts;
+pub mod inbound;
+pub mod leads;
 pub mod service;
 pub mod tools;
 

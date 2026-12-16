@@ -17,6 +17,7 @@ use crate::integrations::web::{
     Freshness, WebGateway, looks_like_news_query, parse_published, read_fetched,
 };
 use crate::integrations::browser::{self, BrowserRenderer, RenderRequest};
+use crate::integrations::challenge_notify;
 use crate::integrations::web_reader::{self, PageContent, ReadOptions};
 use crate::integrations::{web_network, web_structured};
 use sha2::{Digest, Sha256};
@@ -447,7 +448,8 @@ impl PageError {
         }
     }
 
-    /// Non-2xx statuses. Blocks are final: there is no retry through another client.
+    /// Non-2xx statuses. In `auto` mode a 403 / 503 is retried once in the browser
+    /// (see [`PageError::browser_may_help`]); everything else is final.
     fn from_status(status: u16, retry_after: Option<u64>, url: &str) -> Option<Self> {
         let (kind, retryable, what) = match status {
             200..=299 => return None,
@@ -466,8 +468,26 @@ impl PageError {
         })
     }
 
+    /// A bot-check page. The user is notified so they can pass it by hand.
+    fn challenge(url: &str, http_status: Option<u16>) -> Self {
+        challenge_notify::notify(url);
+        Self {
+            message: format!("bot-check page for {url} (not bypassed)"),
+            kind: "challenge",
+            http_status,
+            retryable: false,
+            retry_after: None,
+        }
+    }
+
+    /// Refusals that often come from bot filters reacting to a bare HTTP client
+    /// rather than from the site's content policy.
+    fn browser_may_help(&self) -> bool {
+        self.kind == "challenge" || matches!(self.http_status, Some(403 | 503))
+    }
+
     pub(super) fn to_json(&self, url: &str) -> Value {
-        json!({
+        let mut value = json!({
             "source_url": url,
             "url": url,
             "error": self.message,
@@ -475,12 +495,17 @@ impl PageError {
             "http_status": self.http_status,
             "retryable": self.retryable,
             "retry_after": self.retry_after,
-        })
+        });
+        if self.kind == "challenge" {
+            value["action_required"] = json!("captcha");
+            value["solve_hint"] = json!(challenge_notify::solve_hint(url));
+        }
+        value
     }
 }
 
 /// Bot-check interstitials served with 200 (Cloudflare, DDoS-Guard, captchas).
-/// They are reported, never solved or bypassed. `page.text` may be clipped to
+/// They are reported to the user, never solved or bypassed automatically. `page.text` may be clipped to
 /// `max_chars`, so a truncated page is never "short".
 fn looks_like_challenge(html: &str, page: &PageContent) -> bool {
     let lower = html.to_ascii_lowercase();
@@ -495,11 +520,14 @@ fn looks_like_challenge(html: &str, page: &PageContent) -> bool {
     {
         return true;
     }
+    // Keywords are matched in what a reader sees: page markup routinely names
+    // captcha widgets (e.g. a `.grecaptcha-badge` style) on ordinary pages.
+    let visible = format!("{}\n{}", page.title, page.text).to_lowercase();
     !page.truncated
         && page.text.chars().count() < 1_500
         && ["captcha", "verify you are human", "just a moment...", "проверка браузера"]
             .iter()
-            .any(|m| lower.contains(m))
+            .any(|m| visible.contains(m))
 }
 
 /// Discovered-but-uncaptured API endpoints fetched directly per page.
@@ -559,19 +587,23 @@ impl PageReader {
             return self.read_with_browser(url, opts, fields).await;
         }
 
-        // Blocked / failed responses (403, 429, …) end here: the browser is for
-        // JavaScript-built pages, not for getting around a site's refusal.
-        let fetched = self.fetch_with_retries(url).await?;
+        // A 403 / 503 / bot-check page over plain HTTP is retried once in the real
+        // browser, whose profile keeps the cookies of checks the user passed by hand.
+        let browser_fallback = self.mode == RenderMode::Auto && browser_ready;
+        let fetched = match self.fetch_with_retries(url).await {
+            Ok(fetched) => fetched,
+            Err(e) if browser_fallback && e.browser_may_help() => {
+                return self.read_with_browser(url, opts, fields).await;
+            }
+            Err(e) => return Err(e),
+        };
         let page = read_fetched(&fetched, opts).map_err(PageError::from_web)?;
         let is_html = web_reader::is_html(fetched.content_type.as_deref(), &fetched.body);
         if is_html && looks_like_challenge(&fetched.body, &page) {
-            return Err(PageError {
-                message: format!("bot-check page for {url} (not bypassed)"),
-                kind: "challenge",
-                http_status: Some(fetched.status),
-                retryable: false,
-                retry_after: None,
-            });
+            if browser_fallback {
+                return self.read_with_browser(url, opts, fields).await;
+            }
+            return Err(PageError::challenge(url, Some(fetched.status)));
         }
         let source = PageSource {
             source_url: url,
@@ -659,13 +691,7 @@ impl PageReader {
             page.title = rendered.title.clone();
         }
         if looks_like_challenge(&rendered.html, &page) {
-            return Err(PageError {
-                message: format!("bot-check page for {url} (not bypassed)"),
-                kind: "challenge",
-                http_status: None,
-                retryable: false,
-                retry_after: None,
-            });
+            return Err(PageError::challenge(url, None));
         }
         let source = PageSource {
             source_url: url,
@@ -1087,6 +1113,20 @@ fn resolve_query(node: &Node, ctx: &ExecutionContext) -> Result<String, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn challenge_keywords_need_visible_text() {
+        let page = |title: &str, text: &str| PageContent {
+            title: title.into(),
+            text: text.into(),
+            ..Default::default()
+        };
+        let badge = "<style>.grecaptcha-badge{visibility:hidden}</style><p>News</p>";
+        assert!(!looks_like_challenge(badge, &page("IT news", "News")));
+        assert!(looks_like_challenge("<p>x</p>", &page("Just a moment...", "")));
+        assert!(looks_like_challenge("<p>x</p>", &page("", "Please solve the CAPTCHA")));
+        assert!(looks_like_challenge("<script src=/cdn-cgi/challenge-platform/x>", &page("", "")));
+    }
 
     #[test]
     fn urls_from_many_shapes() {

@@ -6,7 +6,10 @@
 //! - `BROWSER_BIN` — explicit path to `rust-browser`;
 //! - `BROWSER_IDLE_SECS` (600) — stop after this long without renders;
 //! - `BROWSER_MAX_TABS` (4) — parallel pages inside the browser;
-//! - `BROWSER_LOG` (`warn`) — `RUST_LOG` for the browser process.
+//! - `BROWSER_LOG` (`warn`) — `RUST_LOG` for the browser process;
+//! - `BROWSER_PROFILE_DIR` (`$BOARDDO_DATA_DIR/browser-profile`) — cookies and site
+//!   storage kept across restarts, so sites see a returning visitor instead of a new
+//!   bot on every launch (and a captcha solved once stays solved).
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -36,6 +39,8 @@ pub struct SupervisorConfig {
     pub idle_timeout: Duration,
     pub max_tabs: usize,
     pub log_level: String,
+    /// `--automation-data` directory; `None` = a throwaway profile per process.
+    pub profile_dir: Option<PathBuf>,
 }
 
 struct Running {
@@ -84,6 +89,7 @@ impl BrowserSupervisor {
             idle_timeout: Duration::from_secs(num("BROWSER_IDLE_SECS", DEFAULT_IDLE_SECS).max(30)),
             max_tabs: num("BROWSER_MAX_TABS", DEFAULT_MAX_TABS as u64).clamp(1, 16) as usize,
             log_level: std::env::var("BROWSER_LOG").unwrap_or_else(|_| "warn".into()),
+            profile_dir: Some(default_profile_dir()),
         })
     }
 
@@ -137,7 +143,15 @@ impl BrowserSupervisor {
         let port = free_port()?;
         let token = random_token();
         let addr = format!("127.0.0.1:{port}");
-        let mut child = Command::new(&binary)
+        let mut command = Command::new(&binary);
+        if let Some(dir) = &self.config.profile_dir {
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                tracing::warn!(error = %e, dir = %dir.display(), "browser profile dir unavailable");
+            } else {
+                command.arg("--automation-data").arg(dir);
+            }
+        }
+        let mut child = command
             .arg("--automation-server")
             .arg(&addr)
             .arg("--automation-max-tabs")
@@ -321,6 +335,20 @@ fn random_token() -> String {
     hex::encode(bytes)
 }
 
+/// `BROWSER_PROFILE_DIR`, else `$BOARDDO_DATA_DIR/browser-profile`.
+pub fn default_profile_dir() -> PathBuf {
+    match std::env::var("BROWSER_PROFILE_DIR") {
+        Ok(dir) if !dir.trim().is_empty() => PathBuf::from(dir.trim()),
+        _ => PathBuf::from(std::env::var("BOARDDO_DATA_DIR").unwrap_or_else(|_| "data".into()))
+            .join("browser-profile"),
+    }
+}
+
+/// The first built browser binary among [`default_candidates`].
+pub fn find_binary() -> Option<PathBuf> {
+    default_candidates().into_iter().find(|p| p.is_file())
+}
+
 /// `BROWSER_BIN`, then `make browser`'s output, then a manual build in the submodule.
 fn default_candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -367,6 +395,7 @@ mod tests {
             idle_timeout: Duration::from_secs(60),
             max_tabs: 2,
             log_level: "warn".into(),
+            profile_dir: None,
         })
     }
 

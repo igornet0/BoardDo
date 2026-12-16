@@ -924,4 +924,15 @@ impl Storage {
         }
         .finish())
     }
+
+    /// Lifts an opt-out (the person started the bot again on their own).
+    pub async fn remove_outreach_suppression(&self, keys: &[String]) -> anyhow::Result<()> {
+        for k in keys {
+            sqlx::query("DELETE FROM outreach_suppression WHERE key = ?")
+                .bind(k)
+                .execute(&self.pool)
+                .await?;
+        }
+        Ok(())
+    }
 }

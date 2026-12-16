@@ -185,6 +185,28 @@ impl ToolGateway {
                     .map_err(|e| format!("policy: {e}"))?;
                 crate::tools::agent::execute(state, &call.type_id, &call.config).await
             }
+            // Telegram outreach: every send goes through the draft approval /
+            // consent gate, so `telegram.send_message` with a `draft_id` is
+            // routed here instead of the raw Bot API node.
+            "telegram.discover_communities"
+            | "telegram.analyze_public_content"
+            | "leads.create_or_update"
+            | "leads.qualify"
+            | "telegram.create_message_draft"
+            | "telegram.process_incoming"
+            | "crm.update_lead"
+            | "crm.get_outreach_metrics" => {
+                super::policy::goal_tool_scope(spec)
+                    .check_node(&call.type_id, &call.config)
+                    .map_err(|e| format!("policy: {e}"))?;
+                crate::outreach::tools::execute(state, &call.type_id, &call.config).await
+            }
+            "telegram.send_message" if call.config.get("draft_id").is_some() => {
+                super::policy::goal_tool_scope(spec)
+                    .check_node(&call.type_id, &call.config)
+                    .map_err(|e| format!("policy: {e}"))?;
+                crate::outreach::tools::execute(state, &call.type_id, &call.config).await
+            }
             other => self.execute_node(state, spec, run, call, other).await,
         }
     }

@@ -26,6 +26,7 @@ import type { PaletteItem } from './canvas/paletteItems'
 import { ConnectionsPanel } from './components/ConnectionsPanel'
 import { IngressPanel } from './components/IngressPanel'
 import { ProjectsPanel } from './components/ProjectsPanel'
+import { NotesPanel } from './components/NotesPanel'
 import { RuntimePanel } from './components/RuntimePanel'
 import { ScenariosPanel } from './components/ScenariosPanel'
 import { GoalsPanel } from './components/GoalsPanel'
@@ -60,6 +61,7 @@ type Snapshot = { nodes: BoardNode[]; edges: Edge[] }
 
 type Panel =
   | 'projects'
+  | 'notes'
   | 'scenarios'
   | 'objectives'
   | 'sales'
@@ -1006,6 +1008,8 @@ export default function App() {
         onClose={() => setCmdOpen(false)}
         onAction={handleCommand}
       />
+
+      <NotesPanel open={panel === 'notes'} onClose={() => setPanel(null)} />
 
       <ProjectsPanel
         open={panel === 'projects'}

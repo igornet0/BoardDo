@@ -605,12 +605,19 @@ async fn auto_render_uses_browser_only_for_js_shells() {
 }
 
 #[tokio::test]
-async fn blocked_response_is_not_retried_in_browser() {
+async fn blocked_response_is_retried_once_in_browser() {
+    // Anti-bot 403s often pass in a real browser with the profile's cookies.
     let (engine, browser, _) = browser_engine();
     let result = run_open(&engine, json!({ "url": "https://forbidden.test/" })).await;
-    let err = result.error.expect("403 must fail");
+    assert!(result.error.is_none(), "{:?}", result.error);
+    let out = result.context.nodes.get("read").unwrap();
+    assert_eq!(out["render"], "browser");
+    assert_eq!(browser.calls.lock().unwrap().len(), 1);
+
+    let result = run_open(&engine, json!({ "url": "https://forbidden.test/", "render": "http" })).await;
+    let err = result.error.expect("403 must fail without the browser");
     assert!(err.contains("403"), "{err}");
-    assert!(browser.calls.lock().unwrap().is_empty(), "no browser retry after 403");
+    assert_eq!(browser.calls.lock().unwrap().len(), 1, "render=http never uses the browser");
 }
 
 #[tokio::test]

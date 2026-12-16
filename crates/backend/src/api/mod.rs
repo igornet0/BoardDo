@@ -6,6 +6,8 @@ pub(crate) mod goals;
 mod health;
 mod ingress;
 mod media;
+mod notes;
+mod outreach;
 mod objectives;
 mod analytics;
 mod journal;
@@ -39,6 +41,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/health", get(health::health))
         .route("/api/browser/status", get(browser::status))
         .route("/api/browser/stop", post(browser::stop))
+        .route("/api/browser/solve", post(browser::solve))
         .route(
             "/api/workflows",
             get(workflows::list).post(workflows::create),
@@ -214,6 +217,8 @@ pub fn router(state: SharedState) -> Router {
         .nest("/api", journal::router())
         .nest("/api", projecthub::router())
         .nest("/api", alertwim::router())
+        .nest("/api", notes::router())
+        .nest("/api", outreach::router())
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)

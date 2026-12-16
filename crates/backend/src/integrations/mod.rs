@@ -3,6 +3,7 @@
 pub mod anthropic;
 pub mod browser;
 pub mod browser_supervisor;
+pub mod challenge_notify;
 pub mod github;
 pub mod media;
 pub mod openai;
