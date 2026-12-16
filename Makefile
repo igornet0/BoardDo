@@ -1,7 +1,7 @@
 # BoardDo — SBDO (React canvas) + SmartDo (Rust engine)
 #
 #   make            — список команд
-#   make setup      — подмодули + зависимости (npm + cargo)
+#   make setup      — зависимости (npm + cargo fetch; подмодуль RustBrowser при необходимости)
 #   make dev        — backend + frontend одной командой (Ctrl+C останавливает оба)
 #   make browser    — собрать RustBrowser (Servo) для чтения JS-страниц (опционально, долго)
 
@@ -40,10 +40,10 @@ help: ## Показать доступные команды
 ##@ Установка
 
 .PHONY: setup
-setup: submodules install ## Подмодули + все зависимости
+setup: submodules install ## Зависимости (npm + cargo; tglib — через git в Cargo.toml)
 
 .PHONY: submodules
-submodules: ## Инициализировать git-подмодули (gram_api, RustBrowser)
+submodules: ## Инициализировать подмодуль RustBrowser (опционально, для make browser)
 	git submodule update --init --recursive
 
 .PHONY: install

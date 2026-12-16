@@ -87,12 +87,12 @@ sha2 = "0.10"
 
 # Internal
 boarddo-shared = { path = "crates/shared" }
-# Telegram User/TDLib + Bot API — submodule under boarddo-telegram
-tglib = { path = "crates/boarddo-telegram/gram_api/crates/tglib" }
-tglib-core = { path = "crates/boarddo-telegram/gram_api/crates/tglib-core" }
-tglib-client = { path = "crates/boarddo-telegram/gram_api/crates/tglib-client" }
-tglib-tdlib = { path = "crates/boarddo-telegram/gram_api/crates/tglib-tdlib" }
-tglib-bot = { path = "crates/boarddo-telegram/gram_api/crates/tglib-bot" }
+# Telegram User/TDLib + Bot API (git: igornet0/gram_api, branch tglib)
+tglib = { git = "https://github.com/igornet0/gram_api.git", branch = "tglib" }
+tglib-core = { git = "https://github.com/igornet0/gram_api.git", branch = "tglib" }
+tglib-client = { git = "https://github.com/igornet0/gram_api.git", branch = "tglib" }
+tglib-tdlib = { git = "https://github.com/igornet0/gram_api.git", branch = "tglib" }
+tglib-bot = { git = "https://github.com/igornet0/gram_api.git", branch = "tglib" }
 boarddo-telegram = { path = "crates/boarddo-telegram" }
 
 [profile.dev]

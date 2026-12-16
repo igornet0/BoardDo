@@ -22,11 +22,6 @@ SBDO/dist
 # Telegram application credentials (api_hash must not be committed)
 config/telegram.toml
 
-# gram_api submodule (own workspace; credentials stay out of git)
-/crates/boarddo-telegram/gram_api/target
-/crates/boarddo-telegram/gram_api/telegram.toml
-/crates/boarddo-telegram/gram_api/config/
-
 # IDE
 .idea/
 .vscode/

@@ -18,26 +18,26 @@ SBDO → create → save → run → SmartDo execute → WebSocket events → de
 ├── crates/
 │   ├── backend/        # SmartDo (API + engine + SQLite)
 │   ├── shared/         # Domain contract (Workflow, Execution, …)
-│   └── boarddo-telegram/
-│       ├── …           # BoardDo product: SQLite, audit, trigger match
-│       └── gram_api/   # git submodule → igornet0/gram_api, branch `tglib`
+│   └── boarddo-telegram/  # Telegram product layer (SQLite, audit, trigger match)
 ├── vendor/
 │   └── RustBrowser/    # git submodule → igornet0/RustBrowser (optional, `make browser`)
 └── SBDO/               # React canvas editor
 ```
 
-Clone with submodules:
+**Telegram stack (`tglib*`)** — crates from [gram_api](https://github.com/igornet0/gram_api) (branch `tglib`) are declared as **git dependencies** in the root `Cargo.toml`. `cargo fetch` / `cargo build` clones them into the Cargo registry cache; there is no `gram_api` submodule in this repo.
+
+**RustBrowser** (optional, for JS page rendering) is still a submodule under `vendor/RustBrowser`.
 
 ```bash
-git clone --recurse-submodules <boarddo-url>
-# or after a normal clone:
-git submodule update --init --recursive
+git clone <boarddo-url>
+# only if you need the headless browser:
+git submodule update --init vendor/RustBrowser
 ```
 
 ### Quick start (Makefile)
 
 ```bash
-make setup   # submodules + npm install + cargo fetch
+make setup   # npm install + cargo fetch (+ init RustBrowser submodule if present)
 make dev     # SmartDo :8080 + SBDO :5173 together (Ctrl+C stops both)
 make help    # all targets: backend, frontend, dev-tdlib, build, test, lint, ci…
 ```
@@ -98,6 +98,8 @@ Web research pipeline (`web.open`, `web.extract`):
   re-checks each value; unverifiable values are listed in `unverified` (dropped with `strict`).
 
 Default Telegram user stack uses `MockTelegramClient` (no `tdjson`). CI and DoD tests stay on that mock.
+
+The executor and Bot API client depend on workspace crates `tglib`, `tglib-client`, `tglib-tdlib`, and `tglib-bot` from `gram_api` (git, branch `tglib`). Pin or fork by editing `[workspace.dependencies]` in `Cargo.toml`; `Cargo.lock` records the resolved commit.
 
 Live user accounts need native TDLib (`tdjson`) plus BoardDo’s own Telegram application (`api_id` / `api_hash` from [my.telegram.org](https://my.telegram.org)). Do not reuse Telegram Desktop or another client’s credentials.
 
