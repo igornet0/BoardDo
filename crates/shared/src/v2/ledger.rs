@@ -102,9 +102,8 @@ pub fn price_per_mtok(model: &str) -> Option<(f64, f64)> {
 }
 
 pub fn estimate_cost_usd(model: &str, input_tokens: u64, output_tokens: u64) -> Option<f64> {
-    price_per_mtok(model).map(|(i, o)| {
-        (input_tokens as f64 * i + output_tokens as f64 * o) / 1_000_000.0
-    })
+    price_per_mtok(model)
+        .map(|(i, o)| (input_tokens as f64 * i + output_tokens as f64 * o) / 1_000_000.0)
 }
 
 /// Filters for listing / summarising the ledger; all optional.

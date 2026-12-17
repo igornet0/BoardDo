@@ -5,9 +5,9 @@ use boarddo_shared::v2::{
 };
 use serde_json::{Value, json};
 
+use crate::connections::ConnectionProvider;
 use crate::integrations::openai::{OpenAiEndpoint, chat_complete};
 use crate::state::SharedState;
-use crate::connections::ConnectionProvider;
 
 pub fn scripted_plan(spec: &GoalSpec, run: &GoalRun, experiments: &[Experiment]) -> TickPlan {
     match spec.agent_type_id.as_str() {
@@ -88,9 +88,8 @@ fn growth_plan(spec: &GoalSpec, run: &GoalRun, experiments: &[Experiment]) -> Ti
 
     if experiments.is_empty() {
         plan.think = "No experiments yet — seed hypotheses and start safe research.".into();
-        plan.new_hypotheses.push(
-            "Public research + content drafts beat cold spam for BoardDo awareness.".into(),
-        );
+        plan.new_hypotheses
+            .push("Public research + content drafts beat cold spam for BoardDo awareness.".into());
         plan.tool_calls.push(PlannedToolCall {
             id: "log-seed".into(),
             type_id: "debug.log".into(),
@@ -331,7 +330,9 @@ fn product_name(spec: &GoalSpec) -> &str {
 }
 
 fn metric_f64(metrics: &Value, key: &str) -> Option<f64> {
-    metrics.get(key).and_then(|v| v.as_f64().or_else(|| v.as_u64().map(|n| n as f64)))
+    metrics
+        .get(key)
+        .and_then(|v| v.as_f64().or_else(|| v.as_u64().map(|n| n as f64)))
 }
 
 async fn llm_plan(

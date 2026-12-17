@@ -7,17 +7,14 @@ use serde_json::json;
 use sqlx::sqlite::SqlitePoolOptions;
 use uuid::Uuid;
 
+use tglib::{DeleteMessagesRequest, EditMessageRequest, ForwardMessagesRequest, TelegramChat};
 use tglib::{
-    DeleteMessagesRequest, EditMessageRequest, ForwardMessagesRequest,
-    TelegramChat,
-};
-use tglib::{
-    TelegramAccountId, TelegramAccountPermissions, TelegramAccountStatus, TelegramActionKind,
-    TelegramChatId, TelegramError, TelegramEvent, TelegramMessageId, TelegramMessageReceived,
-    TELEGRAM_ENGINE_STATUS,
+    TELEGRAM_ENGINE_STATUS, TelegramAccountId, TelegramAccountPermissions, TelegramAccountStatus,
+    TelegramActionKind, TelegramChatId, TelegramError, TelegramEvent, TelegramMessageId,
+    TelegramMessageReceived,
 };
 
-use crate::automation::{matches_message_trigger, MessageTriggerFilter};
+use crate::automation::{MessageTriggerFilter, matches_message_trigger};
 use crate::events::TelegramEventRouter;
 use crate::reconnect::ReconnectBackoff;
 use crate::store::TelegramSessionStore;
@@ -66,7 +63,10 @@ async fn account_manager_create_start_stop_delete() {
     let created = engine.create_account().await.unwrap();
     assert!(!created.consent.is_empty());
     let id = created.account.id;
-    assert_eq!(created.account.status, TelegramAccountStatus::WaitPhoneNumber);
+    assert_eq!(
+        created.account.status,
+        TelegramAccountStatus::WaitPhoneNumber
+    );
 
     engine.stop_account(id).await.unwrap();
     wait_status(&engine, id, TelegramAccountStatus::Disconnected).await;
@@ -76,7 +76,10 @@ async fn account_manager_create_start_stop_delete() {
 
     engine.delete_account(id).await.unwrap();
     assert!(engine.get_account(id).await.unwrap().is_none());
-    let session = data_dir.join("telegram").join("accounts").join(id.to_string());
+    let session = data_dir
+        .join("telegram")
+        .join("accounts")
+        .join(id.to_string());
     assert!(!session.exists());
 }
 
@@ -153,7 +156,12 @@ async fn multi_account_isolation_and_failure() {
     authorize(&engine, b).await;
     authorize(&engine, c).await;
 
-    engine.manager.mock_client(a).unwrap().force_error("boom").await;
+    engine
+        .manager
+        .mock_client(a)
+        .unwrap()
+        .force_error("boom")
+        .await;
     wait_status(&engine, a, TelegramAccountStatus::Error).await;
 
     let b_acc = engine.get_account(b).await.unwrap().unwrap();
@@ -184,7 +192,12 @@ async fn events_carry_account_id() {
         .manager
         .mock_client(id)
         .unwrap()
-        .inject_incoming_message(TelegramChatId(42), TelegramMessageId(7), "BTC LONG", Some(5))
+        .inject_incoming_message(
+            TelegramChatId(42),
+            TelegramMessageId(7),
+            "BTC LONG",
+            Some(5),
+        )
         .await;
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
@@ -235,7 +248,11 @@ async fn permissions_allow_and_deny() {
         .unwrap_err();
     assert!(matches!(err, TelegramError::PermissionDenied(_)));
     let audit = engine.list_audit(Some(id), 10).await.unwrap();
-    assert!(audit.iter().any(|a| a.error.as_deref() == Some("permission_denied")));
+    assert!(
+        audit
+            .iter()
+            .any(|a| a.error.as_deref() == Some("permission_denied"))
+    );
 }
 
 #[tokio::test]
@@ -320,13 +337,23 @@ async fn automation_cross_account_and_idempotency() {
     assert!(matches_message_trigger(&filter_a, &payload, false));
     assert!(!matches_message_trigger(&filter_b, &payload, false));
     assert!(matches_message_trigger(
-        &MessageTriggerFilter::from_node_config(&json!({"account_id": "any", "text_contains": "BTC"})),
+        &MessageTriggerFilter::from_node_config(
+            &json!({"account_id": "any", "text_contains": "BTC"})
+        ),
         &payload,
         false
     ));
 
     engine
-        .send_message(b, TelegramChatId(99), payload.text.clone().unwrap(), None, None, None, Some(Uuid::now_v7()))
+        .send_message(
+            b,
+            TelegramChatId(99),
+            payload.text.clone().unwrap(),
+            None,
+            None,
+            None,
+            Some(Uuid::now_v7()),
+        )
         .await
         .unwrap();
     let sends = engine.manager.mock_client(b).unwrap().recorded_sends();
@@ -339,12 +366,16 @@ async fn chats_and_messages_list() {
     let (engine, _) = test_engine().await;
     let id = engine.create_account().await.unwrap().account.id;
     authorize(&engine, id).await;
-    engine.manager.mock_client(id).unwrap().seed_chat(TelegramChat {
-        id: TelegramChatId(5),
-        title: "Crypto Signals".into(),
-        chat_type: "supergroup".into(),
-        username: Some("crypto_signals".into()),
-    });
+    engine
+        .manager
+        .mock_client(id)
+        .unwrap()
+        .seed_chat(TelegramChat {
+            id: TelegramChatId(5),
+            title: "Crypto Signals".into(),
+            chat_type: "supergroup".into(),
+            username: Some("crypto_signals".into()),
+        });
     let chats = engine
         .list_chats(id, tglib::ListChatsRequest { limit: None })
         .await
@@ -426,10 +457,23 @@ async fn definition_of_done_vertical_slice() {
     }
     assert!(saw, "expected MessageReceived");
     engine2
-        .send_message(b, TelegramChatId(2), "forwarded".into(), None, None, None, None)
+        .send_message(
+            b,
+            TelegramChatId(2),
+            "forwarded".into(),
+            None,
+            None,
+            None,
+            None,
+        )
         .await
         .unwrap();
-    engine2.manager.mock_client(a).unwrap().force_error("down").await;
+    engine2
+        .manager
+        .mock_client(a)
+        .unwrap()
+        .force_error("down")
+        .await;
     wait_status(&engine2, a, TelegramAccountStatus::Error).await;
     assert_eq!(
         engine2.get_account(b).await.unwrap().unwrap().status,
@@ -515,7 +559,11 @@ async fn sandbox_echo_and_ai_do_not_loop_on_outgoing() {
         reply_to: None,
     };
     assert!(
-        matches_message_trigger(&ai_filter, &user_typed, engine.is_boarddo_originated(&user_typed)),
+        matches_message_trigger(
+            &ai_filter,
+            &user_typed,
+            engine.is_boarddo_originated(&user_typed)
+        ),
         "user-typed @ai from same account must trigger"
     );
 
@@ -595,11 +643,16 @@ async fn reply_event_carries_target_and_message_is_fetchable() {
         .get_message(id, reply.chat_id, reply.message_id)
         .await
         .unwrap();
-    assert_eq!(original.text.as_deref(), Some("Минфин увеличит покупку валюты"));
-    assert!(engine
-        .get_message(id, TelegramChatId(42), TelegramMessageId(999))
-        .await
-        .is_err());
+    assert_eq!(
+        original.text.as_deref(),
+        Some("Минфин увеличит покупку валюты")
+    );
+    assert!(
+        engine
+            .get_message(id, TelegramChatId(42), TelegramMessageId(999))
+            .await
+            .is_err()
+    );
     engine.shutdown_all().await;
 }
 
@@ -621,7 +674,10 @@ async fn chat_members_are_cached_and_permission_still_checked() {
     };
     let chat = TelegramChatId(-77);
     mock.seed_chat_members(chat, vec![member(1, "Ann")]);
-    let req = || tglib::GetChatMembersRequest { chat_id: chat, limit: None };
+    let req = || tglib::GetChatMembersRequest {
+        chat_id: chat,
+        limit: None,
+    };
     let day = Some(Duration::from_secs(24 * 3600));
 
     let first = engine.get_chat_members(id, req(), day).await.unwrap();

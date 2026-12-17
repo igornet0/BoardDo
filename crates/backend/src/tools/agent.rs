@@ -6,36 +6,41 @@ use serde_json::{Value, json};
 use crate::state::SharedState;
 use crate::tools::service::ToolService;
 
-pub async fn execute(
-    state: &SharedState,
-    type_id: &str,
-    config: &Value,
-) -> Result<Value, String> {
+pub async fn execute(state: &SharedState, type_id: &str, config: &Value) -> Result<Value, String> {
     let svc = ToolService::new(state.storage.clone());
     match normalize(type_id) {
         "tool.create" => {
             let req = parse_create(config)?;
-            Ok(svc.create_tool(req, boarddo_shared::v2::AGENT_PRINCIPAL, ToolOrigin::Agent).await?)
+            Ok(svc
+                .create_tool(req, boarddo_shared::v2::AGENT_PRINCIPAL, ToolOrigin::Agent)
+                .await?)
         }
         "tool.generate" => {
-            let req: crate::tools::generate::GenerateToolRequest = serde_json::from_value(config.clone())
-                .map_err(|e| format!("tool.generate: {e}"))?;
+            let req: crate::tools::generate::GenerateToolRequest =
+                serde_json::from_value(config.clone())
+                    .map_err(|e| format!("tool.generate: {e}"))?;
             Ok(crate::tools::generate::generate(state, req).await?)
         }
         "tool.update" => {
             let name = str_field(config, "name").or_else(|_| str_field(config, "tool_id"))?;
             let req = parse_create(config)?;
-            Ok(svc.update_tool(&name, req, boarddo_shared::v2::AGENT_PRINCIPAL).await?)
+            Ok(svc
+                .update_tool(&name, req, boarddo_shared::v2::AGENT_PRINCIPAL)
+                .await?)
         }
         "tool.test" | "tool.test_tool" => {
             let name = tool_ref(config)?;
             let input = config.get("input").cloned().unwrap_or(json!({}));
-            Ok(svc.test_tool_as(&name, input, &agent_run_context(config)?).await?)
+            Ok(svc
+                .test_tool_as(&name, input, &agent_run_context(config)?)
+                .await?)
         }
         "tool.run" => {
             let name = tool_ref(config)?;
             let input = config.get("input").cloned().unwrap_or(json!({}));
-            Ok(svc.run_tool_as(&name, input, &agent_run_context(config)?).await?)
+            Ok(svc
+                .run_tool_as(&name, input, &agent_run_context(config)?)
+                .await?)
         }
         "tool.list" => {
             let tools = svc.list().await?;
@@ -67,7 +72,9 @@ pub async fn execute(
         }
         "tool.delete" => {
             let name = tool_ref(config)?;
-            Ok(svc.delete_tool(&name, boarddo_shared::v2::AGENT_PRINCIPAL).await?)
+            Ok(svc
+                .delete_tool(&name, boarddo_shared::v2::AGENT_PRINCIPAL)
+                .await?)
         }
         other => Err(format!("unknown tool op `{other}`")),
     }
@@ -136,7 +143,9 @@ fn parse_create(config: &Value) -> Result<CreateToolRequest, String> {
             .get("tests")
             .and_then(|v| serde_json::from_value(v.clone()).ok())
             .unwrap_or_default(),
-        runtime: config.get("runtime").and_then(|v| serde_json::from_value(v.clone()).ok()),
+        runtime: config
+            .get("runtime")
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
         purpose: config
             .get("purpose")
             .and_then(Value::as_str)

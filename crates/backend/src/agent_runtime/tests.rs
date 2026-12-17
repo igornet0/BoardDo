@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use boarddo_shared::v2::CreateGoalRequest;
 use boarddo_shared::ExecutionStatus;
+use boarddo_shared::v2::CreateGoalRequest;
 use boarddo_telegram::{TelegramEngine, TelegramSessionStore};
 use serde_json::json;
 use sqlx::sqlite::SqlitePoolOptions;
@@ -201,16 +201,17 @@ async fn marketing_goal_loop_smoke() {
     }
 
     let notes = state.storage.list_research_notes(run.id).await.unwrap();
+    assert!(!notes.is_empty(), "research notes should be persisted");
     assert!(
-        !notes.is_empty(),
-        "research notes should be persisted"
-    );
-    assert!(
-        notes.iter().any(|n| n.note_type == boarddo_shared::v2::ResearchNoteType::Audience),
+        notes
+            .iter()
+            .any(|n| n.note_type == boarddo_shared::v2::ResearchNoteType::Audience),
         "audience notes expected"
     );
     assert!(
-        notes.iter().any(|n| n.note_type == boarddo_shared::v2::ResearchNoteType::Pain),
+        notes
+            .iter()
+            .any(|n| n.note_type == boarddo_shared::v2::ResearchNoteType::Pain),
         "pain notes expected"
     );
 
@@ -235,7 +236,10 @@ async fn marketing_goal_loop_smoke() {
     );
 
     let leads = state.storage.list_leads(run.id, true).await.unwrap();
-    assert!(!leads.is_empty(), "lead should be created from simulated inbound");
+    assert!(
+        !leads.is_empty(),
+        "lead should be created from simulated inbound"
+    );
     let lead = &leads[0];
     assert!(lead.score > 0, "lead should be scored");
     assert!(
@@ -580,7 +584,12 @@ fn call(type_id: &str, config: serde_json::Value) -> boarddo_shared::v2::Planned
 async fn workflow_run_with_irreversible_node_needs_approval() {
     let (state, spec, run, wf) = risk_fixture(true, &["github.write"]).await;
     let err = super::tools::ToolGateway::new()
-        .execute(&state, &spec, &run, &call("workflow.run", json!({ "workflow_id": wf.id })))
+        .execute(
+            &state,
+            &spec,
+            &run,
+            &call("workflow.run", json!({ "workflow_id": wf.id })),
+        )
         .await
         .unwrap_err();
     assert_eq!(
@@ -588,7 +597,11 @@ async fn workflow_run_with_irreversible_node_needs_approval() {
         Some("github.write"),
         "{err}"
     );
-    let execs = state.storage.list_executions_for_workflow(wf.id, 5).await.unwrap();
+    let execs = state
+        .storage
+        .list_executions_for_workflow(wf.id, 5)
+        .await
+        .unwrap();
     assert!(execs.is_empty(), "nothing may execute before approval");
 }
 
@@ -597,7 +610,12 @@ async fn workflow_node_without_capability_is_denied() {
     let (state, spec, run, wf) = risk_fixture(false, &[]).await;
     for type_id in ["workflow.run", "workflow.activate"] {
         let err = super::tools::ToolGateway::new()
-            .execute(&state, &spec, &run, &call(type_id, json!({ "workflow_id": wf.id })))
+            .execute(
+                &state,
+                &spec,
+                &run,
+                &call(type_id, json!({ "workflow_id": wf.id })),
+            )
             .await
             .unwrap_err();
         assert!(err.starts_with("policy: node `cmd`"), "{type_id}: {err}");
@@ -609,9 +627,11 @@ async fn workflow_node_without_capability_is_denied() {
 #[tokio::test]
 async fn approved_workflow_call_is_bound_to_version() {
     let (state, spec, run, wf) = risk_fixture(true, &["github.write"]).await;
-    let pinned =
-        super::tools::pin_approval_config(&state, &json!({ "workflow_id": wf.id })).await;
-    assert_eq!(pinned[super::tools::APPROVED_WORKFLOW_VERSION], json!(wf.version));
+    let pinned = super::tools::pin_approval_config(&state, &json!({ "workflow_id": wf.id })).await;
+    assert_eq!(
+        pinned[super::tools::APPROVED_WORKFLOW_VERSION],
+        json!(wf.version)
+    );
 
     // Unpinned approval is rejected.
     let err = super::tick::execute_approved_tool(
@@ -654,9 +674,14 @@ async fn approved_workflow_call_is_bound_to_version() {
     // Re-pinned approval on the current version activates.
     let repinned =
         super::tools::pin_approval_config(&state, &json!({ "workflow_id": wf.id })).await;
-    let out = super::tick::execute_approved_tool(&state, &spec, &run, &call("workflow.activate", repinned))
-        .await
-        .unwrap();
+    let out = super::tick::execute_approved_tool(
+        &state,
+        &spec,
+        &run,
+        &call("workflow.activate", repinned),
+    )
+    .await
+    .unwrap();
     // A manual-trigger graph is not armed by the runtime (it falls back to
     // draft), so assert on the activation result itself.
     assert_eq!(out["ok"], json!(true), "{out}");
@@ -666,8 +691,7 @@ async fn approved_workflow_call_is_bound_to_version() {
 #[tokio::test]
 async fn approval_does_not_outrank_kill_switch_or_deny() {
     let (state, mut spec, run, wf) = risk_fixture(true, &["github.write"]).await;
-    let pinned =
-        super::tools::pin_approval_config(&state, &json!({ "workflow_id": wf.id })).await;
+    let pinned = super::tools::pin_approval_config(&state, &json!({ "workflow_id": wf.id })).await;
 
     spec.policy.kill_switch = true;
     let err = super::tick::execute_approved_tool(
@@ -683,9 +707,10 @@ async fn approval_does_not_outrank_kill_switch_or_deny() {
     // Capability revoked after the approval was queued.
     spec.policy.kill_switch = false;
     spec.budget = spec.budget.clone().forbid("github.write");
-    let err = super::tick::execute_approved_tool(&state, &spec, &run, &call("workflow.activate", pinned))
-        .await
-        .unwrap_err();
+    let err =
+        super::tick::execute_approved_tool(&state, &spec, &run, &call("workflow.activate", pinned))
+            .await
+            .unwrap_err();
     assert!(err.starts_with("policy: node `cmd`"), "{err}");
     let stored = state.storage.get_workflow(wf.id).await.unwrap().unwrap();
     assert_ne!(stored.status, boarddo_shared::WorkflowStatus::Active);
@@ -695,7 +720,11 @@ async fn approval_does_not_outrank_kill_switch_or_deny() {
 
 async fn replan_fixture(
     limits: boarddo_shared::v2::ReplanLimits,
-) -> (SharedState, boarddo_shared::v2::GoalSpec, boarddo_shared::v2::GoalRun) {
+) -> (
+    SharedState,
+    boarddo_shared::v2::GoalSpec,
+    boarddo_shared::v2::GoalRun,
+) {
     let state = test_state().await;
     let mut spec = super::spec_from_request(CreateGoalRequest {
         title: "Unreachable".into(),
@@ -754,13 +783,19 @@ async fn stagnation_escalates_persists_counters_and_blocks_ticks() {
         if current.status != GoalRunStatus::Running {
             break;
         }
-        super::tick::run_tick(&state, spec.clone(), current).await.unwrap();
+        super::tick::run_tick(&state, spec.clone(), current)
+            .await
+            .unwrap();
     }
     let after = state.storage.get_goal_run(run.id).await.unwrap().unwrap();
     assert_eq!(after.status, GoalRunStatus::WaitingApproval, "{after:?}");
     assert_eq!(after.replan.escalations, 1);
     assert!(after.replan.ticks_without_progress >= 1);
-    let approvals = state.storage.list_approvals(Some(run.id), false).await.unwrap();
+    let approvals = state
+        .storage
+        .list_approvals(Some(run.id), false)
+        .await
+        .unwrap();
     let esc: Vec<_> = approvals
         .iter()
         .filter(|a| a.tool_type_id == ESCALATION_TOOL && a.status == ApprovalDecision::Pending)
@@ -769,7 +804,9 @@ async fn stagnation_escalates_persists_counters_and_blocks_ticks() {
 
     // While the escalation is pending the run does not plan or act.
     let ticks = after.tick_count;
-    super::tick::run_tick(&state, spec.clone(), after).await.unwrap();
+    super::tick::run_tick(&state, spec.clone(), after)
+        .await
+        .unwrap();
     let still = state.storage.get_goal_run(run.id).await.unwrap().unwrap();
     assert_eq!(still.status, GoalRunStatus::WaitingApproval);
     assert_eq!(still.tick_count, ticks);
@@ -791,7 +828,9 @@ async fn escalation_approve_resets_window_and_reject_stops() {
             if current.status != GoalRunStatus::Running {
                 break;
             }
-            super::tick::run_tick(&state, spec.clone(), current).await.unwrap();
+            super::tick::run_tick(&state, spec.clone(), current)
+                .await
+                .unwrap();
         }
         let esc = state
             .storage
@@ -818,12 +857,14 @@ async fn escalation_approve_resets_window_and_reject_stops() {
         );
         let after = state.storage.get_goal_run(run.id).await.unwrap().unwrap();
         let audit = state.storage.list_audit(run.id, 200).await.unwrap();
-        assert!(!audit.iter().any(|e| e.kind == "act" && e
-            .payload
-            .as_ref()
-            .and_then(|p| p.get("type_id"))
-            .and_then(|v| v.as_str())
-            == Some(ESCALATION_TOOL)));
+        assert!(!audit.iter().any(|e| {
+            e.kind == "act"
+                && e.payload
+                    .as_ref()
+                    .and_then(|p| p.get("type_id"))
+                    .and_then(|v| v.as_str())
+                    == Some(ESCALATION_TOOL)
+        }));
         if approve {
             assert_eq!(after.status, GoalRunStatus::Running);
             assert_eq!(after.replan.ticks_without_progress, 0);
@@ -872,12 +913,21 @@ async fn workflow_with_unlisted_node_is_denied_before_anything_runs() {
     // github.write is granted, so only the allowlist can refuse the node.
     let (state, spec, run, wf) = risk_fixture_with(true, &[], false).await;
     let err = super::tools::ToolGateway::new()
-        .execute(&state, &spec, &run, &call("workflow.run", json!({ "workflow_id": wf.id })))
+        .execute(
+            &state,
+            &spec,
+            &run,
+            &call("workflow.run", json!({ "workflow_id": wf.id })),
+        )
         .await
         .unwrap_err();
     assert!(err.starts_with("policy: node `cmd`"), "{err}");
     assert!(err.contains("allowlist"), "{err}");
-    let execs = state.storage.list_executions_for_workflow(wf.id, 10).await.unwrap();
+    let execs = state
+        .storage
+        .list_executions_for_workflow(wf.id, 10)
+        .await
+        .unwrap();
     assert!(execs.is_empty(), "nothing may start: {execs:?}");
 }
 
@@ -886,13 +936,24 @@ async fn goal_linked_workflow_started_without_scope_still_fails_closed() {
     // A direct start (API/trigger, no inherited scope) of a workflow that a
     // goal owns must still be bound by that goal's allowlist.
     let (state, _spec, run, wf) = risk_fixture_with(true, &[], false).await;
-    state.storage.link_goal_run_workflow(run.id, wf.id).await.unwrap();
+    state
+        .storage
+        .link_goal_run_workflow(run.id, wf.id)
+        .await
+        .unwrap();
     let err = crate::api::run::spawn_execution(&state, &wf, json!({}), "manual")
         .await
         .unwrap_err()
         .to_string();
     assert!(err.contains("policy: node `cmd`"), "{err}");
-    assert!(state.storage.list_executions_for_workflow(wf.id, 10).await.unwrap().is_empty());
+    assert!(
+        state
+            .storage
+            .list_executions_for_workflow(wf.id, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -900,8 +961,7 @@ async fn executor_rechecks_scope_right_before_each_node() {
     // Bypass every pre-check and hand the engine a scoped run directly: the
     // executor itself must refuse the node.
     let (state, _spec, _run, wf) = risk_fixture_with(true, &[], false).await;
-    let scope = boarddo_shared::v2::ToolScope::new()
-        .with("goal:test", vec!["web.search".into()]);
+    let scope = boarddo_shared::v2::ToolScope::new().with("goal:test", vec!["web.search".into()]);
     let res = state
         .engine
         .execute_scoped(
@@ -917,10 +977,14 @@ async fn executor_rechecks_scope_right_before_each_node() {
         .await;
     assert_eq!(res.status, ExecutionStatus::Failed, "{:?}", res.error);
     let err = res.error.unwrap_or_default();
-    assert!(err.contains("policy: node `cmd`") && err.contains("allowlist"), "{err}");
     assert!(
-        !res.node_executions.iter().any(|n| n.node_id == "cmd"
-            && n.status == ExecutionStatus::Completed),
+        err.contains("policy: node `cmd`") && err.contains("allowlist"),
+        "{err}"
+    );
+    assert!(
+        !res.node_executions
+            .iter()
+            .any(|n| n.node_id == "cmd" && n.status == ExecutionStatus::Completed),
         "the denied node must not succeed"
     );
 }
@@ -937,7 +1001,8 @@ async fn named_tool_fixture() -> (
     spec.id = uuid::Uuid::now_v7();
     // Grant the capability so only the allowlist can refuse a call.
     spec.budget = spec.budget.clone().grant("tool.execute");
-    spec.tools.retain(|t| !boarddo_shared::v2::runs_named_tool(&t.type_id));
+    spec.tools
+        .retain(|t| !boarddo_shared::v2::runs_named_tool(&t.type_id));
     spec.tools.push(boarddo_shared::v2::AgentTool {
         type_id: "tool.run:allowed_tool".into(),
         title: None,
@@ -978,12 +1043,24 @@ async fn named_tool_fixture() -> (
 async fn nested_tool_run_to_unlisted_custom_tool_is_denied() {
     let (state, spec, run, wf) = named_tool_fixture().await;
     let err = super::tools::ToolGateway::new()
-        .execute(&state, &spec, &run, &call("workflow.run", json!({ "workflow_id": wf.id })))
+        .execute(
+            &state,
+            &spec,
+            &run,
+            &call("workflow.run", json!({ "workflow_id": wf.id })),
+        )
         .await
         .unwrap_err();
     assert!(err.starts_with("policy: node `inner`"), "{err}");
     assert!(err.contains("custom tool `other_tool`"), "{err}");
-    assert!(state.storage.list_executions_for_workflow(wf.id, 10).await.unwrap().is_empty());
+    assert!(
+        state
+            .storage
+            .list_executions_for_workflow(wf.id, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -1004,7 +1081,12 @@ async fn agent_tool_run_respects_named_allowlist_and_aliases() {
     // The listed tool passes the allowlist (and then fails only because it
     // does not exist, which is a different, non-policy error).
     let err = gw
-        .execute(&state, &spec, &run, &call("run_tool", json!({ "name": "allowed_tool" })))
+        .execute(
+            &state,
+            &spec,
+            &run,
+            &call("run_tool", json!({ "name": "allowed_tool" })),
+        )
         .await
         .unwrap_err();
     assert!(!err.starts_with("policy:"), "{err}");

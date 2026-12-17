@@ -136,7 +136,11 @@ impl Storage {
         rows.into_iter().map(row_to_tool).collect()
     }
 
-    pub async fn find_custom_tools(&self, query: &str, limit: u32) -> anyhow::Result<Vec<CustomTool>> {
+    pub async fn find_custom_tools(
+        &self,
+        query: &str,
+        limit: u32,
+    ) -> anyhow::Result<Vec<CustomTool>> {
         let pattern = format!("%{query}%");
         let rows: Vec<ToolRow> = sqlx::query_as(
             "SELECT id, name, description, language, origin, created_by, active_version_id,

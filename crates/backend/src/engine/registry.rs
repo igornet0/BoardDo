@@ -64,12 +64,12 @@ impl NodeRegistry {
     pub fn with_defaults() -> Self {
         use crate::engine::nodes::{
             AiAnalyzeNode, AiAudioNode, AiChatNode, AiClassifyNode, AiImageNode, AiVideoNode,
-            ConditionNode, CustomToolRunNode, DelayNode,
-            GitHubGetLatestRelease, HttpRequestNode, LogNode, ManualTrigger, ScheduleTrigger,
-            SetDataNode, TelegramSendDocument, TelegramSendMessage, TelegramSendPhoto,
-            TelegramUserDeleteMessages, TelegramUserEditMessage, TelegramUserForwardMessage,
-            TelegramUserGetChatMembers, TelegramUserMessageReceived, TelegramUserSendMessage, TransformNode, WebExtractNode, WebFetchNode, WebOpenNode,
-            WebSearchNode, WebhookTrigger,
+            ConditionNode, CustomToolRunNode, DelayNode, GitHubGetLatestRelease, HttpRequestNode,
+            LogNode, ManualTrigger, ScheduleTrigger, SetDataNode, TelegramSendDocument,
+            TelegramSendMessage, TelegramSendPhoto, TelegramUserDeleteMessages,
+            TelegramUserEditMessage, TelegramUserForwardMessage, TelegramUserGetChatMembers,
+            TelegramUserMessageReceived, TelegramUserSendMessage, TransformNode, WebExtractNode,
+            WebFetchNode, WebOpenNode, WebSearchNode, WebhookTrigger,
         };
 
         let mut registry = Self::new();

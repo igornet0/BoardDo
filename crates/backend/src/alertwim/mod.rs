@@ -144,8 +144,15 @@ fn http() -> reqwest::Client {
 }
 
 async fn alive(url: &str) -> bool {
-    match http().get(format!("{}/health", url.trim_end_matches('/'))).send().await {
-        Ok(r) => r.json::<Value>().await.is_ok_and(|v| v["app"] == "alertwim"),
+    match http()
+        .get(format!("{}/health", url.trim_end_matches('/')))
+        .send()
+        .await
+    {
+        Ok(r) => r
+            .json::<Value>()
+            .await
+            .is_ok_and(|v| v["app"] == "alertwim"),
         Err(_) => false,
     }
 }
@@ -180,7 +187,10 @@ pub fn detect_binaries() -> Vec<(PathBuf, &'static str)> {
     if let Some(h) = std::env::var_os("HOME") {
         push(PathBuf::from(h).join("Applications/AlertWim.app"), "app");
     }
-    push(install_root().join("target/release").join(BIN_NAME), "build");
+    push(
+        install_root().join("target/release").join(BIN_NAME),
+        "build",
+    );
     if let Some(paths) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&paths) {
             push(dir.join(BIN_NAME), "path");
@@ -323,11 +333,14 @@ impl AlertWim {
         } else {
             Command::new(&bin)
         };
-        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         // Own process group: Ctrl+C on `make dev` must not close the window.
         #[cfg(unix)]
         cmd.process_group(0);
-        cmd.spawn().map_err(|e| format!("cannot start {}: {e}", bin.display()))?;
+        cmd.spawn()
+            .map_err(|e| format!("cannot start {}: {e}", bin.display()))?;
 
         let deadline = tokio::time::Instant::now() + LAUNCH_TIMEOUT;
         while tokio::time::Instant::now() < deadline {
@@ -338,7 +351,11 @@ impl AlertWim {
                 return Ok(ep);
             }
         }
-        Err(format!("AlertWim ({}) did not answer within {}s", bin.display(), LAUNCH_TIMEOUT.as_secs()))
+        Err(format!(
+            "AlertWim ({}) did not answer within {}s",
+            bin.display(),
+            LAUNCH_TIMEOUT.as_secs()
+        ))
     }
 
     pub async fn status(&self) -> Value {
@@ -376,7 +393,11 @@ impl AlertWim {
             if j.running {
                 return Err("AlertWim install is already running".into());
             }
-            *j = InstallJob { running: true, phase: "prepare".into(), ..InstallJob::default() };
+            *j = InstallJob {
+                running: true,
+                phase: "prepare".into(),
+                ..InstallJob::default()
+            };
         }
         let me = self.clone();
         tokio::spawn(async move {
@@ -402,24 +423,32 @@ impl AlertWim {
     async fn install(self: &Arc<Self>) -> Result<(), String> {
         let root = install_root();
         let src = root.join("src");
-        tokio::fs::create_dir_all(&root).await.map_err(|e| e.to_string())?;
+        tokio::fs::create_dir_all(&root)
+            .await
+            .map_err(|e| e.to_string())?;
         let (repo, branch) = (repo(), branch());
 
         self.with_job(|j| j.phase = "fetch".into());
         let fetch = if src.join(".git").is_dir() {
             self.log(format!("git pull {repo} ({branch})"));
             let mut c = Command::new("git");
-            c.args(["pull", "--ff-only", "origin", &branch]).current_dir(&src);
+            c.args(["pull", "--ff-only", "origin", &branch])
+                .current_dir(&src);
             c
         } else {
             self.log(format!("git clone {repo} ({branch})"));
             let mut c = Command::new("git");
-            c.args(["clone", "--depth", "1", "--branch", &branch, &repo]).arg(&src);
+            c.args(["clone", "--depth", "1", "--branch", &branch, &repo])
+                .arg(&src);
             c
         };
-        self.run_logged(fetch, Duration::from_secs(300)).await.map_err(|e| format!("fetch failed: {e}"))?;
+        self.run_logged(fetch, Duration::from_secs(300))
+            .await
+            .map_err(|e| format!("fetch failed: {e}"))?;
         if !src.join("Cargo.toml").is_file() {
-            return Err(format!("{repo} ({branch}) has no Cargo.toml — nothing to build yet"));
+            return Err(format!(
+                "{repo} ({branch}) has no Cargo.toml — nothing to build yet"
+            ));
         }
 
         self.with_job(|j| j.phase = "build".into());
@@ -430,7 +459,9 @@ impl AlertWim {
             .current_dir(&src)
             .env("CARGO_TARGET_DIR", root.join("target"))
             .env("CARGO_TERM_COLOR", "never");
-        self.run_logged(build, BUILD_TIMEOUT).await.map_err(|e| format!("build failed: {e}"))?;
+        self.run_logged(build, BUILD_TIMEOUT)
+            .await
+            .map_err(|e| format!("build failed: {e}"))?;
 
         let bin = root.join("target/release").join(BIN_NAME);
         if !bin.is_file() {
@@ -450,7 +481,10 @@ impl AlertWim {
     }
 
     async fn run_logged(&self, mut cmd: Command, timeout: Duration) -> Result<(), String> {
-        cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null()).kill_on_drop(true);
+        cmd.stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
         let mut child = cmd.spawn().map_err(|e| e.to_string())?;
         let out = child.stdout.take();
         let err = child.stderr.take();
@@ -470,7 +504,11 @@ impl AlertWim {
             .map_err(|_| format!("timed out after {}s", timeout.as_secs()))?
             .map_err(|e| e.to_string())?;
         let _ = tokio::join!(a, b);
-        if status.success() { Ok(()) } else { Err(format!("exit status {status}")) }
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("exit status {status}"))
+        }
     }
 }
 
@@ -504,7 +542,10 @@ pub async fn send(url: &str, token: &str, alert: &AlertMessage) -> Result<Value,
     if status.is_success() {
         Ok(body)
     } else {
-        Err(format!("AlertWim answered {status}: {}", body["error"].as_str().unwrap_or("")))
+        Err(format!(
+            "AlertWim answered {status}: {}",
+            body["error"].as_str().unwrap_or("")
+        ))
     }
 }
 
@@ -518,16 +559,26 @@ mod tests {
     async fn mock() -> String {
         async fn alerts(headers: HeaderMap, Json(body): Json<Value>) -> (StatusCode, Json<Value>) {
             let auth = headers.get("authorization").and_then(|v| v.to_str().ok());
-            let client = headers.get("x-alertwim-client").and_then(|v| v.to_str().ok());
+            let client = headers
+                .get("x-alertwim-client")
+                .and_then(|v| v.to_str().ok());
             if auth != Some("Bearer secret") {
-                return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "unauthorized" })));
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({ "error": "unauthorized" })),
+                );
             }
-            (StatusCode::OK, Json(json!({ "ok": true, "id": "a1", "echo": body, "client": client })))
+            (
+                StatusCode::OK,
+                Json(json!({ "ok": true, "id": "a1", "echo": body, "client": client })),
+            )
         }
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move {
-            axum::serve(listener, Router::new().route("/v1/alerts", post(alerts))).await.unwrap();
+            axum::serve(listener, Router::new().route("/v1/alerts", post(alerts)))
+                .await
+                .unwrap();
         });
         url
     }
@@ -553,9 +604,16 @@ mod tests {
     #[tokio::test]
     async fn send_reports_rejected_token() {
         let url = mock().await;
-        let err = send(&url, "wrong", &AlertMessage { message: "x".into(), ..Default::default() })
-            .await
-            .unwrap_err();
+        let err = send(
+            &url,
+            "wrong",
+            &AlertMessage {
+                message: "x".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
         assert!(err.contains("401"), "{err}");
     }
 }

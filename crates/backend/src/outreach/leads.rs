@@ -80,7 +80,9 @@ fn clean_signals(raw: Vec<String>) -> R<Vec<String>> {
         }
     }
     if out.len() > MAX_SIGNALS {
-        return Err(OutreachError::invalid(format!("at most {MAX_SIGNALS} fit signals")));
+        return Err(OutreachError::invalid(format!(
+            "at most {MAX_SIGNALS} fit signals"
+        )));
     }
     Ok(out)
 }
@@ -106,7 +108,10 @@ fn clean_note(note: Option<String>) -> R<Option<String>> {
         return Ok(None);
     };
     if is_sensitive(&n) {
-        return Err(OutreachError::blocked("sensitive_data", "notes must not hold sensitive personal data"));
+        return Err(OutreachError::blocked(
+            "sensitive_data",
+            "notes must not hold sensitive personal data",
+        ));
     }
     Ok(Some(truncate_chars(&n, MAX_NOTE_CHARS)))
 }
@@ -116,7 +121,9 @@ fn clean_username(raw: Option<&str>) -> R<Option<String>> {
         return Ok(None);
     };
     if !valid_username(&u) {
-        return Err(OutreachError::invalid(format!("`{u}` is not a valid Telegram username")));
+        return Err(OutreachError::invalid(format!(
+            "`{u}` is not a valid Telegram username"
+        )));
     }
     Ok(Some(u))
 }
@@ -125,7 +132,10 @@ fn clean_username(raw: Option<&str>) -> R<Option<String>> {
 pub async fn apply_opt_out(state: &SharedState, l: &mut OutreachLead, reason: &str) -> R<()> {
     let keys = suppression_key(l.telegram_user_id, l.username.as_deref());
     if !keys.is_empty() {
-        state.storage.add_outreach_suppression(&keys, reason, Utc::now()).await?;
+        state
+            .storage
+            .add_outreach_suppression(&keys, reason, Utc::now())
+            .await?;
     }
     l.consent = ConsentStatus::OptedOut;
     l.stage = OutreachStage::Rejected;
@@ -133,11 +143,18 @@ pub async fn apply_opt_out(state: &SharedState, l: &mut OutreachLead, reason: &s
 }
 
 /// `leads.create_or_update`: one record per person per campaign.
-pub async fn upsert_lead(state: &SharedState, campaign_id: Uuid, input: LeadInput, actor: &str) -> R<Value> {
+pub async fn upsert_lead(
+    state: &SharedState,
+    campaign_id: Uuid,
+    input: LeadInput,
+    actor: &str,
+) -> R<Value> {
     let camp = campaign(state, campaign_id).await?;
     let username = clean_username(input.username.as_deref())?;
     if username.is_none() && input.telegram_user_id.is_none() {
-        return Err(OutreachError::invalid("a lead needs a public username or a Telegram user id"));
+        return Err(OutreachError::invalid(
+            "a lead needs a public username or a Telegram user id",
+        ));
     }
     let source = input.source.trim().to_ascii_lowercase();
     let source_link = input.source_link.trim().to_string();
@@ -161,7 +178,9 @@ pub async fn upsert_lead(state: &SharedState, campaign_id: Uuid, input: LeadInpu
     if let Some(cid) = input.community_id {
         let c = super::service::community(state, cid).await?;
         if c.campaign_id != camp.id {
-            return Err(OutreachError::invalid("community belongs to another campaign"));
+            return Err(OutreachError::invalid(
+                "community belongs to another campaign",
+            ));
         }
     }
     let signals = clean_signals(input.fit_signals)?;
@@ -170,11 +189,19 @@ pub async fn upsert_lead(state: &SharedState, campaign_id: Uuid, input: LeadInpu
         .map(|n| truncate_chars(n.trim(), MAX_NAME_CHARS))
         .filter(|n| !n.is_empty());
 
-    let key = lead_dedupe_key(camp.id, input.telegram_user_id, username.as_deref(), &source_link);
+    let key = lead_dedupe_key(
+        camp.id,
+        input.telegram_user_id,
+        username.as_deref(),
+        &source_link,
+    );
     let mut existing = state.storage.get_outreach_lead_by_dedupe(&key).await?;
     if existing.is_none() {
         if let Some(id) = input.telegram_user_id {
-            existing = state.storage.find_outreach_lead_for_user(camp.id, id, username.as_deref()).await?;
+            existing = state
+                .storage
+                .find_outreach_lead_for_user(camp.id, id, username.as_deref())
+                .await?;
         }
     }
     if existing.is_none() {
@@ -228,7 +255,10 @@ pub async fn upsert_lead(state: &SharedState, campaign_id: Uuid, input: LeadInpu
             .await?;
         }
         if let Some(u) = l.username.clone() {
-            state.storage.attach_outreach_posts(camp.id, &u, l.id).await?;
+            state
+                .storage
+                .attach_outreach_posts(camp.id, &u, l.id)
+                .await?;
         }
         persist(state, &camp, &mut l).await?;
         return Ok(json!({ "lead": l, "created": false, "changed": changed }));
@@ -283,9 +313,19 @@ pub async fn upsert_lead(state: &SharedState, campaign_id: Uuid, input: LeadInpu
             .ok_or_else(|| OutreachError::internal("lead vanished after a dedupe conflict"))?;
         return Ok(json!({ "lead": l, "created": false, "changed": [] }));
     }
-    event(state, l.id, "created", json!({ "source": source, "source_link": source_link }), actor).await?;
+    event(
+        state,
+        l.id,
+        "created",
+        json!({ "source": source, "source_link": source_link }),
+        actor,
+    )
+    .await?;
     if let Some(u) = l.username.clone() {
-        state.storage.attach_outreach_posts(camp.id, &u, l.id).await?;
+        state
+            .storage
+            .attach_outreach_posts(camp.id, &u, l.id)
+            .await?;
     }
     persist(state, &camp, &mut l).await?;
     Ok(json!({ "lead": l, "created": true, "changed": [] }))
@@ -316,14 +356,22 @@ pub struct LeadCorrection {
 }
 
 /// Owner correction of a lead (rectification, consent records, restrictions).
-pub async fn correct_lead(state: &SharedState, id: Uuid, c: LeadCorrection, actor: &str) -> R<OutreachLead> {
+pub async fn correct_lead(
+    state: &SharedState,
+    id: Uuid,
+    c: LeadCorrection,
+    actor: &str,
+) -> R<OutreachLead> {
     require_owner(actor, "correct leads")?;
     let mut l = lead(state, id).await?;
     let camp = campaign(state, l.campaign_id).await?;
     let mut changed: Vec<&str> = Vec::new();
     let mut detail = json!({});
 
-    if let Some(n) = c.display_name.map(|n| truncate_chars(n.trim(), MAX_NAME_CHARS)) {
+    if let Some(n) = c
+        .display_name
+        .map(|n| truncate_chars(n.trim(), MAX_NAME_CHARS))
+    {
         if n.is_empty() {
             return Err(OutreachError::invalid("display_name cannot be empty"));
         }
@@ -335,14 +383,24 @@ pub async fn correct_lead(state: &SharedState, id: Uuid, c: LeadCorrection, acto
     if let Some(raw) = c.username {
         let u = clean_username(Some(&raw))?;
         if u.is_none() && l.telegram_user_id.is_none() {
-            return Err(OutreachError::invalid("cannot clear the username of a lead without a Telegram id"));
+            return Err(OutreachError::invalid(
+                "cannot clear the username of a lead without a Telegram id",
+            ));
         }
         if u != l.username {
-            let key = lead_dedupe_key(l.campaign_id, l.telegram_user_id, u.as_deref(), &l.source_link);
+            let key = lead_dedupe_key(
+                l.campaign_id,
+                l.telegram_user_id,
+                u.as_deref(),
+                &l.source_link,
+            );
             if let Some(other) = state.storage.get_outreach_lead_by_dedupe(&key).await? {
                 if other.id != l.id {
-                    return Err(OutreachError::blocked("duplicate_lead", "another lead already has this identity")
-                        .with_details(json!({ "lead_id": other.id })));
+                    return Err(OutreachError::blocked(
+                        "duplicate_lead",
+                        "another lead already has this identity",
+                    )
+                    .with_details(json!({ "lead_id": other.id })));
                 }
             }
             l.username = u;
@@ -381,7 +439,9 @@ pub async fn correct_lead(state: &SharedState, id: Uuid, c: LeadCorrection, acto
                     .map(str::trim)
                     .filter(|e| !e.is_empty())
                     .ok_or_else(|| {
-                        OutreachError::invalid("opted_in needs consent_evidence (where and when the person agreed)")
+                        OutreachError::invalid(
+                            "opted_in needs consent_evidence (where and when the person agreed)",
+                        )
                     })?;
                 if l.consent == ConsentStatus::OptedOut {
                     return Err(OutreachError::blocked(
@@ -392,7 +452,9 @@ pub async fn correct_lead(state: &SharedState, id: Uuid, c: LeadCorrection, acto
                 l.consent = ConsentStatus::OptedIn;
                 detail["consent_evidence"] = json!(truncate_chars(ev, MAX_NOTE_CHARS));
             }
-            ConsentStatus::OptedOut => apply_opt_out(state, &mut l, "owner_recorded_opt_out").await?,
+            ConsentStatus::OptedOut => {
+                apply_opt_out(state, &mut l, "owner_recorded_opt_out").await?
+            }
             ConsentStatus::Unknown => {
                 if l.consent == ConsentStatus::OptedOut {
                     return Err(OutreachError::blocked(
@@ -424,7 +486,10 @@ pub async fn delete_lead(state: &SharedState, id: Uuid, suppress: bool, actor: &
     let keys = suppression_key(l.telegram_user_id, l.username.as_deref());
     let suppressed = suppress && !keys.is_empty();
     if suppressed {
-        state.storage.add_outreach_suppression(&keys, "deleted_on_request", Utc::now()).await?;
+        state
+            .storage
+            .add_outreach_suppression(&keys, "deleted_on_request", Utc::now())
+            .await?;
     }
     scrub_crm(state, &l).await?;
     let deleted = state.storage.delete_outreach_lead(id).await?;
@@ -438,23 +503,32 @@ pub async fn qualify_lead(state: &SharedState, lead_id: Uuid, actor: &str) -> R<
     let mut l = lead(state, lead_id).await?;
     let camp = campaign(state, l.campaign_id).await?;
     if l.consent == ConsentStatus::OptedOut {
-        return Err(OutreachError::blocked("opted_out", "opted-out leads are not processed"));
+        return Err(OutreachError::blocked(
+            "opted_out",
+            "opted-out leads are not processed",
+        ));
     }
     let username = l.username.as_deref().map(normalize_username);
     let mut seen = HashSet::new();
     let mut texts = Vec::new();
     for p in state.storage.list_outreach_posts(camp.id, None).await? {
-        let by_author = username.is_some()
-            && p.author_username.as_deref().map(normalize_username) == username;
+        let by_author =
+            username.is_some() && p.author_username.as_deref().map(normalize_username) == username;
         if (p.lead_id == Some(l.id) || by_author) && seen.insert(p.id) {
-            texts.push(PublicText { text: p.snippet, source: p.source });
+            texts.push(PublicText {
+                text: p.snippet,
+                source: p.source,
+            });
         }
         if texts.len() >= MAX_QUALIFY_TEXTS {
             break;
         }
     }
     for s in &l.fit_signals {
-        texts.push(PublicText { text: s.clone(), source: format!("fit_signal:{}", l.source_link) });
+        texts.push(PublicText {
+            text: s.clone(),
+            source: format!("fit_signal:{}", l.source_link),
+        });
     }
     if texts.is_empty() {
         return Err(OutreachError::blocked(
@@ -548,14 +622,20 @@ pub async fn update_lead_crm(state: &SharedState, u: CrmUpdate, actor: &str) -> 
                 ));
             }
             OutreachStage::Converted if !is_owner(actor) => {
-                return Err(OutreachError::forbidden("only the owner marks a lead as converted"));
+                return Err(OutreachError::forbidden(
+                    "only the owner marks a lead as converted",
+                ));
             }
             _ => {}
         }
         if !l.stage.can_move_to(to) {
             return Err(OutreachError::blocked(
                 "invalid_transition",
-                format!("cannot move a lead from `{}` to `{}`", l.stage.as_str(), to.as_str()),
+                format!(
+                    "cannot move a lead from `{}` to `{}`",
+                    l.stage.as_str(),
+                    to.as_str()
+                ),
             ));
         }
         l.stage = to;

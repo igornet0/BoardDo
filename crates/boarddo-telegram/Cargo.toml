@@ -21,7 +21,6 @@ uuid.workspace = true
 sqlx.workspace = true
 dashmap.workspace = true
 parking_lot.workspace = true
-futures.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full", "test-util"] }

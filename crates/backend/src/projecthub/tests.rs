@@ -33,7 +33,10 @@ async fn mock_projecthub() -> (String, Arc<Mutex<Mock>>) {
             "/projects",
             get(|| async { Json(json!({ "total": 1, "items": [{ "id": PID, "name": "demo" }] })) }),
         )
-        .route("/projects/{id}", get(|Path(id): Path<String>| async move { Json(json!({ "id": id, "name": "demo" })) }))
+        .route(
+            "/projects/{id}",
+            get(|Path(id): Path<String>| async move { Json(json!({ "id": id, "name": "demo" })) }),
+        )
         .route(
             "/projects/{id}/brdd",
             get(|| async {
@@ -62,31 +65,42 @@ async fn mock_projecthub() -> (String, Arc<Mutex<Mock>>) {
                     (StatusCode::CREATED, Json(task))
                 }
             })
-            .get(move |Query(q): Query<std::collections::HashMap<String, String>>| {
-                let m = m2.clone();
-                async move {
-                    let tasks = m.lock().unwrap().tasks.clone();
-                    let ids: Vec<String> = q
-                        .get("ids")
-                        .map(|s| s.split(',').map(str::to_string).collect())
-                        .unwrap_or_default();
-                    let out: Vec<Value> = tasks
-                        .into_iter()
-                        .filter(|t| ids.is_empty() || ids.iter().any(|i| t["id"] == i.as_str()))
-                        .collect();
-                    Json(json!(out))
-                }
-            }),
+            .get(
+                move |Query(q): Query<std::collections::HashMap<String, String>>| {
+                    let m = m2.clone();
+                    async move {
+                        let tasks = m.lock().unwrap().tasks.clone();
+                        let ids: Vec<String> = q
+                            .get("ids")
+                            .map(|s| s.split(',').map(str::to_string).collect())
+                            .unwrap_or_default();
+                        let out: Vec<Value> = tasks
+                            .into_iter()
+                            .filter(|t| ids.is_empty() || ids.iter().any(|i| t["id"] == i.as_str()))
+                            .collect();
+                        Json(json!(out))
+                    }
+                },
+            ),
         )
         .route(
             "/tasks/{id}",
             get(move |Path(id): Path<String>| {
                 let m = m3.clone();
                 async move {
-                    let task = m.lock().unwrap().tasks.iter().find(|t| t["id"] == id.as_str()).cloned();
+                    let task = m
+                        .lock()
+                        .unwrap()
+                        .tasks
+                        .iter()
+                        .find(|t| t["id"] == id.as_str())
+                        .cloned();
                     match task {
                         Some(t) => (StatusCode::OK, Json(t)),
-                        None => (StatusCode::NOT_FOUND, Json(json!({ "error": "not found", "code": "not_found" }))),
+                        None => (
+                            StatusCode::NOT_FOUND,
+                            Json(json!({ "error": "not found", "code": "not_found" })),
+                        ),
                     }
                 }
             })
@@ -112,7 +126,11 @@ async fn mock_projecthub() -> (String, Arc<Mutex<Mock>>) {
 
 fn set_task_status(mock: &Arc<Mutex<Mock>>, title: &str, status: &str) {
     let mut m = mock.lock().unwrap();
-    let t = m.tasks.iter_mut().find(|t| t["title"] == title).expect("task exists");
+    let t = m
+        .tasks
+        .iter_mut()
+        .find(|t| t["title"] == title)
+        .expect("task exists");
     t["status"] = json!(status);
 }
 
@@ -146,13 +164,30 @@ async fn goal_task_items_live_in_projecthub_and_are_tracked() {
     assert_eq!(created["project_hub_project_id"], PID);
 
     // Run: i1 becomes a ProjectHub task, the goal waits for it.
-    call(&client, Method::POST, format!("{api}/objectives/{id}/run"), json!({})).await;
-    let paused = wait_status(&client, &api, &id, &[ObjectiveStatus::Paused, ObjectiveStatus::Failed]).await;
+    call(
+        &client,
+        Method::POST,
+        format!("{api}/objectives/{id}/run"),
+        json!({}),
+    )
+    .await;
+    let paused = wait_status(
+        &client,
+        &api,
+        &id,
+        &[ObjectiveStatus::Paused, ObjectiveStatus::Failed],
+    )
+    .await;
     assert_eq!(paused.status, ObjectiveStatus::Paused, "{:#?}", paused.log);
     let i1 = paused.item("i1").unwrap();
     assert_eq!(i1.status, ObjectiveItemStatus::Running);
     assert_eq!(i1.external_status.as_deref(), Some("todo"));
-    assert!(paused.log.iter().any(|l| l.message.starts_with("Waiting for ProjectHub tasks")));
+    assert!(
+        paused
+            .log
+            .iter()
+            .any(|l| l.message.starts_with("Waiting for ProjectHub tasks"))
+    );
     {
         let m = mock.lock().unwrap();
         assert_eq!(m.tasks.len(), 1);
@@ -170,8 +205,15 @@ async fn goal_task_items_live_in_projecthub_and_are_tracked() {
     super::tracker::sync(&state).await.unwrap();
     let mut waited = None;
     for _ in 0..100 {
-        let o = state.storage.get_objective(id.parse().unwrap()).await.unwrap().unwrap();
-        if o.item("i2").is_some_and(|i| i.status == ObjectiveItemStatus::Running) {
+        let o = state
+            .storage
+            .get_objective(id.parse().unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        if o.item("i2")
+            .is_some_and(|i| i.status == ObjectiveItemStatus::Running)
+        {
             waited = Some(o);
             break;
         }
@@ -179,7 +221,14 @@ async fn goal_task_items_live_in_projecthub_and_are_tracked() {
     }
     let o = waited.expect("i2 started after i1 was done in ProjectHub");
     assert_eq!(o.item("i1").unwrap().status, ObjectiveItemStatus::Done);
-    assert!(o.item("i1").unwrap().result.as_deref().unwrap().contains("Task completed in ProjectHub"));
+    assert!(
+        o.item("i1")
+            .unwrap()
+            .result
+            .as_deref()
+            .unwrap()
+            .contains("Task completed in ProjectHub")
+    );
     assert_eq!(mock.lock().unwrap().tasks.len(), 2);
 
     // Ticking i2 off in BoardDo closes its ProjectHub task and finishes the goal.
@@ -190,13 +239,22 @@ async fn goal_task_items_live_in_projecthub_and_are_tracked() {
         json!({ "status": "done" }),
     )
     .await;
-    let done = wait_status(&client, &api, &id, &[ObjectiveStatus::Done, ObjectiveStatus::Failed]).await;
+    let done = wait_status(
+        &client,
+        &api,
+        &id,
+        &[ObjectiveStatus::Done, ObjectiveStatus::Failed],
+    )
+    .await;
     assert_eq!(done.status, ObjectiveStatus::Done, "{:#?}", done.log);
     let patches = mock.lock().unwrap().patches.clone();
     assert_eq!(patches.len(), 1);
     assert_eq!(patches[0].1["status"], "done");
     // The item mirrors the status it pushed (the tracker no longer polls settled items).
-    assert_eq!(done.item("i2").unwrap().external_status.as_deref(), Some("done"));
+    assert_eq!(
+        done.item("i2").unwrap().external_status.as_deref(),
+        Some("done")
+    );
 
     set_test_client(None);
 }
@@ -247,14 +305,26 @@ async fn projecthub_nodes_and_project_context() {
     let eid = run["execution_id"].as_str().unwrap().to_string();
     let mut status = Value::Null;
     for _ in 0..100 {
-        let ex = call(&client, Method::GET, format!("{api}/executions/{eid}"), Value::Null).await;
+        let ex = call(
+            &client,
+            Method::GET,
+            format!("{api}/executions/{eid}"),
+            Value::Null,
+        )
+        .await;
         status = ex["status"].clone();
         if status == "completed" || status == "failed" {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let nodes = call(&client, Method::GET, format!("{api}/executions/{eid}/nodes"), Value::Null).await;
+    let nodes = call(
+        &client,
+        Method::GET,
+        format!("{api}/executions/{eid}/nodes"),
+        Value::Null,
+    )
+    .await;
     assert_eq!(status, "completed", "{nodes:#}");
     let out = |id: &str| {
         nodes
@@ -266,7 +336,10 @@ async fn projecthub_nodes_and_project_context() {
             .unwrap()
     };
     assert_eq!(out("create")["title"], "Write README");
-    assert_eq!(out("create")["link"]["external_ref"], format!("workflow:{wid}"));
+    assert_eq!(
+        out("create")["link"]["external_ref"],
+        format!("workflow:{wid}")
+    );
     assert_eq!(out("list")["count"], 1);
     assert_eq!(out("brdd")["exists"], true);
     assert_eq!(mock.lock().unwrap().tasks[0]["project_id"], PID);
@@ -274,8 +347,14 @@ async fn projecthub_nodes_and_project_context() {
     // Goals linked to a project get its .brdd digest as context.
     let mut o = boarddo_shared::v2::Objective::new("Ctx");
     o.project_hub_project_id = Some(PID.into());
-    let ctx = crate::objectives::runner::project_context(&o).await.unwrap();
-    assert!(ctx.contains("| Stack | Axum |") && ctx.contains("Uses SQLite.") && ctx.contains("/work/demo"));
+    let ctx = crate::objectives::runner::project_context(&o)
+        .await
+        .unwrap();
+    assert!(
+        ctx.contains("| Stack | Axum |")
+            && ctx.contains("Uses SQLite.")
+            && ctx.contains("/work/demo")
+    );
 
     set_test_client(None);
 }
@@ -291,7 +370,10 @@ async fn extension_is_not_installed_by_default() {
     assert_eq!(status["installed"], false);
     assert!(hub.enable().await.unwrap_err().contains("install"));
     let err = super::client().await.unwrap_err();
-    assert!(err.contains("not installed") || err.contains("not initialised"), "{err}");
+    assert!(
+        err.contains("not installed") || err.contains("not initialised"),
+        "{err}"
+    );
 }
 
 struct TempDir(std::path::PathBuf);
@@ -328,7 +410,11 @@ fn fake_server(path: &std::path::Path, version: &str, self_test_ok: bool) {
 
 /// Lays out an installed desktop app the way this OS ships it; returns (app dir, server path).
 #[cfg(unix)]
-fn fake_app(root: &std::path::Path, version: &str, with_server: bool) -> (std::path::PathBuf, std::path::PathBuf) {
+fn fake_app(
+    root: &std::path::Path,
+    version: &str,
+    with_server: bool,
+) -> (std::path::PathBuf, std::path::PathBuf) {
     if cfg!(target_os = "macos") {
         let app = root.join("Project Hub.app");
         std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
@@ -364,7 +450,11 @@ async fn fake_db(path: &std::path::Path, projects: usize) {
         .await
         .unwrap();
     for i in 0..projects {
-        sqlx::query("INSERT INTO projects VALUES (?)").bind(i.to_string()).execute(&mut conn).await.unwrap();
+        sqlx::query("INSERT INTO projects VALUES (?)")
+            .bind(i.to_string())
+            .execute(&mut conn)
+            .await
+            .unwrap();
     }
     conn.close().await.unwrap();
 }
@@ -412,11 +502,25 @@ async fn detects_installed_app_path_binary_and_database() {
     let link_dir = tmp.path().join("linkdir");
     std::fs::create_dir_all(&link_dir).unwrap();
     std::os::unix::fs::symlink(&server, link_dir.join("project-hub-server")).unwrap();
-    let d = detect_in(&Roots { bin_dirs: vec![link_dir], ..roots.clone() }, None).await;
+    let d = detect_in(
+        &Roots {
+            bin_dirs: vec![link_dir],
+            ..roots.clone()
+        },
+        None,
+    )
+    .await;
     assert_eq!(d.servers.len(), 1);
 
     // Nothing installed.
-    let d = detect_in(&Roots { default_db: tmp.path().join("none.db"), ..Roots::default() }, None).await;
+    let d = detect_in(
+        &Roots {
+            default_db: tmp.path().join("none.db"),
+            ..Roots::default()
+        },
+        None,
+    )
+    .await;
     assert!(d.best().is_none());
     assert!(!d.database.exists);
 }
@@ -475,7 +579,12 @@ async fn already_installed_projecthub_is_adopted_and_tracked() {
     std::fs::remove_file(&server).unwrap();
     hub.reconcile().await.unwrap();
     assert_eq!(hub.status().await["state"], "missing");
-    assert!(hub.use_installed(None).await.unwrap_err().contains("no installed"));
+    assert!(
+        hub.use_installed(None)
+            .await
+            .unwrap_err()
+            .contains("no installed")
+    );
 
     // A server failing its self-test is never adopted.
     fake_server(&server, "0.3.0", false);

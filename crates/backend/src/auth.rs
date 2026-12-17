@@ -41,7 +41,10 @@ pub(crate) fn digest(token: &str) -> [u8; 32] {
 }
 
 pub(crate) fn ct_eq(a: &[u8; 32], b: &[u8; 32]) -> bool {
-    a.iter().zip(b.iter()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.iter()
+        .zip(b.iter())
+        .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+        == 0
 }
 
 impl ApiAuth {
@@ -53,7 +56,9 @@ impl ApiAuth {
     pub fn with_token(mut self, principal: &str, token: &str) -> Result<Self, String> {
         validate_principal(principal)?;
         if token.len() < MIN_TOKEN_LEN {
-            return Err(format!("token for `{principal}` is shorter than {MIN_TOKEN_LEN} chars"));
+            return Err(format!(
+                "token for `{principal}` is shorter than {MIN_TOKEN_LEN} chars"
+            ));
         }
         let d = digest(token);
         if self.entries.iter().any(|(e, _)| ct_eq(e, &d)) {
@@ -83,11 +88,15 @@ impl ApiAuth {
         let mut auth = Self::empty();
         match std::env::var("BOARDDO_API_TOKEN") {
             Ok(t) if !t.trim().is_empty() => {
-                auth = auth.with_token(OWNER_PRINCIPAL, t.trim()).map_err(anyhow::Error::msg)?;
+                auth = auth
+                    .with_token(OWNER_PRINCIPAL, t.trim())
+                    .map_err(anyhow::Error::msg)?;
             }
             _ => {
                 let token = load_or_create_token_file(data_dir)?;
-                auth = auth.with_token(OWNER_PRINCIPAL, &token).map_err(anyhow::Error::msg)?;
+                auth = auth
+                    .with_token(OWNER_PRINCIPAL, &token)
+                    .map_err(anyhow::Error::msg)?;
                 tracing::info!(
                     path = %data_dir.join(TOKEN_FILE).display(),
                     "owner API token loaded from file (set BOARDDO_API_TOKEN to override)"
@@ -96,9 +105,9 @@ impl ApiAuth {
         }
         if let Ok(list) = std::env::var("BOARDDO_API_TOKENS") {
             for pair in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-                let (p, t) = pair
-                    .split_once('=')
-                    .ok_or_else(|| anyhow::anyhow!("BOARDDO_API_TOKENS entry must be principal=token"))?;
+                let (p, t) = pair.split_once('=').ok_or_else(|| {
+                    anyhow::anyhow!("BOARDDO_API_TOKENS entry must be principal=token")
+                })?;
                 let p = p.trim();
                 if p == OWNER_PRINCIPAL {
                     anyhow::bail!("use BOARDDO_API_TOKEN for the owner token");
@@ -177,13 +186,21 @@ fn bearer(parts: &Parts) -> Option<&str> {
         let (scheme, rest) = v.split_once(' ')?;
         return scheme.eq_ignore_ascii_case("bearer").then(|| rest.trim());
     }
-    parts.headers.get("x-boarddo-token")?.to_str().ok().map(str::trim)
+    parts
+        .headers
+        .get("x-boarddo-token")?
+        .to_str()
+        .ok()
+        .map(str::trim)
 }
 
 impl FromRequestParts<SharedState> for AuthPrincipal {
     type Rejection = AuthRejection;
 
-    async fn from_request_parts(parts: &mut Parts, state: &SharedState) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &SharedState,
+    ) -> Result<Self, Self::Rejection> {
         let token = bearer(parts).ok_or(AuthRejection("missing API token"))?;
         if token.is_empty() {
             return Err(AuthRejection("missing API token"));
@@ -207,8 +224,14 @@ mod tests {
             .unwrap()
             .with_token("agent", "agent-token-0123456789abcdef")
             .unwrap();
-        assert_eq!(a.principal_for("owner-token-0123456789abcdef"), Some("user"));
-        assert_eq!(a.principal_for("agent-token-0123456789abcdef"), Some("agent"));
+        assert_eq!(
+            a.principal_for("owner-token-0123456789abcdef"),
+            Some("user")
+        );
+        assert_eq!(
+            a.principal_for("agent-token-0123456789abcdef"),
+            Some("agent")
+        );
         assert_eq!(a.principal_for("nope"), None);
         assert_eq!(a.principal_for(""), None);
     }
@@ -216,9 +239,19 @@ mod tests {
     #[test]
     fn refuses_weak_or_duplicate_tokens() {
         assert!(ApiAuth::empty().with_token("user", "short").is_err());
-        assert!(ApiAuth::empty().with_token("bad principal", "x".repeat(30).as_str()).is_err());
+        assert!(
+            ApiAuth::empty()
+                .with_token("bad principal", "x".repeat(30).as_str())
+                .is_err()
+        );
         let t = "same-token-0123456789abcdef";
-        assert!(ApiAuth::empty().with_token("a", t).unwrap().with_token("b", t).is_err());
+        assert!(
+            ApiAuth::empty()
+                .with_token("a", t)
+                .unwrap()
+                .with_token("b", t)
+                .is_err()
+        );
     }
 
     #[test]
@@ -231,7 +264,10 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(dir.join(TOKEN_FILE)).unwrap().permissions().mode();
+            let mode = std::fs::metadata(dir.join(TOKEN_FILE))
+                .unwrap()
+                .permissions()
+                .mode();
             assert_eq!(mode & 0o777, 0o600);
         }
         let _ = std::fs::remove_dir_all(&dir);

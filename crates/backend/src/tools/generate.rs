@@ -3,7 +3,9 @@
 //! failures (traceback, logs, mismatching values) back to the model to repair.
 
 use async_trait::async_trait;
-use boarddo_shared::v2::{CreateToolRequest, ToolOrigin, ToolPermissions, ToolRuntimeConfig, ToolTestCase};
+use boarddo_shared::v2::{
+    CreateToolRequest, ToolOrigin, ToolPermissions, ToolRuntimeConfig, ToolTestCase,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -52,7 +54,10 @@ impl ToolAuthor for ObjectiveLlm {
     async fn complete(&self, system: &str, user: &str) -> Result<String, String> {
         match self.chat(system, user, 0.2, MAX_TOKENS, TIMEOUT_MS).await {
             // The whole budget went to reasoning: one more try with a larger one.
-            Err(e) if e.contains("max_tokens") => self.chat(system, user, 0.2, RETRY_MAX_TOKENS, TIMEOUT_MS).await,
+            Err(e) if e.contains("max_tokens") => {
+                self.chat(system, user, 0.2, RETRY_MAX_TOKENS, TIMEOUT_MS)
+                    .await
+            }
             other => other,
         }
     }
@@ -62,24 +67,39 @@ impl ToolAuthor for ObjectiveLlm {
 }
 
 pub async fn generate(state: &SharedState, req: GenerateToolRequest) -> Result<Value, ToolError> {
-    let llm = llm::resolve_connection_for(state, req.connection_id, req.model.as_deref(), boarddo_shared::v2::TaskKind::Reasoning)
-        .await
-        .map_err(ToolError::Invalid)?;
+    let llm = llm::resolve_connection_for(
+        state,
+        req.connection_id,
+        req.model.as_deref(),
+        boarddo_shared::v2::TaskKind::Reasoning,
+    )
+    .await
+    .map_err(ToolError::Invalid)?;
     let svc = ToolService::new(state.storage.clone());
     generate_with(&svc, &llm, req).await
 }
 
-pub async fn generate_with(svc: &ToolService, author: &dyn ToolAuthor, req: GenerateToolRequest) -> Result<Value, ToolError> {
+pub async fn generate_with(
+    svc: &ToolService,
+    author: &dyn ToolAuthor,
+    req: GenerateToolRequest,
+) -> Result<Value, ToolError> {
     let description = req.description.trim();
     if description.len() < 8 {
-        return Err(ToolError::Invalid("describe what the tool should do (a sentence or more)".into()));
+        return Err(ToolError::Invalid(
+            "describe what the tool should do (a sentence or more)".into(),
+        ));
     }
     let python = python_version();
     let reply = author
-        .complete(&system_prompt(&python, &req), &draft_prompt(description, &req))
+        .complete(
+            &system_prompt(&python, &req),
+            &draft_prompt(description, &req),
+        )
         .await
         .map_err(|e| ToolError::Internal(format!("AI request failed: {e}")))?;
-    let draft = parse_draft(&reply).map_err(|e| ToolError::Internal(format!("AI reply could not be used: {e}")))?;
+    let draft = parse_draft(&reply)
+        .map_err(|e| ToolError::Internal(format!("AI reply could not be used: {e}")))?;
 
     let base = req
         .name
@@ -103,20 +123,32 @@ pub async fn generate_with(svc: &ToolService, author: &dyn ToolAuthor, req: Gene
     tests.extend(draft.tests.iter().cloned());
     let create = CreateToolRequest {
         name,
-        description: draft.description.clone().filter(|d| !d.trim().is_empty()).unwrap_or_else(|| description.to_string()),
+        description: draft
+            .description
+            .clone()
+            .filter(|d| !d.trim().is_empty())
+            .unwrap_or_else(|| description.to_string()),
         language: "python".into(),
         input_schema: draft.input_schema.clone(),
         output_schema: draft.output_schema.clone(),
         requirements: req.requirements.clone(),
         code: draft.code.clone(),
         permissions: req.permissions.clone(),
-        test_input: if tests.is_empty() { Some(json!({})) } else { None },
+        test_input: if tests.is_empty() {
+            Some(json!({}))
+        } else {
+            None
+        },
         tests,
         runtime: req.runtime.clone(),
         purpose: description.to_string(),
         tags: vec!["generated".into()],
     };
-    let repairer = AiRepairer { author, description: description.to_string(), python };
+    let repairer = AiRepairer {
+        author,
+        description: description.to_string(),
+        python,
+    };
     let mut created = svc
         .create_tool_with(create, "ai", ToolOrigin::Agent, Some(&repairer))
         .await?;
@@ -150,7 +182,15 @@ impl ToolRepairer for AiRepairer<'_> {
             .case
             .and_then(|i| cases.get(i))
             .is_some_and(|c| c.source.as_deref() == Some("ai") && c.expected.is_some());
-        let tail = |s: &str, n: usize| s.chars().rev().take(n).collect::<String>().chars().rev().collect::<String>();
+        let tail = |s: &str, n: usize| {
+            s.chars()
+                .rev()
+                .take(n)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect::<String>()
+        };
         let user = format!(
             "Task: {desc}\n\nThe tool failed ({stage}, repair attempt {attempt}).\n\
              Reason: {reason}\nError type: {kind}\nMessage: {msg}\n\
@@ -165,7 +205,10 @@ impl ToolRepairer for AiRepairer<'_> {
             kind = r.error_type.as_deref().unwrap_or("-"),
             msg = r.message.as_deref().unwrap_or("-"),
             input = tail(&failure.input.to_string(), 2000),
-            output = tail(&r.output.as_ref().map(Value::to_string).unwrap_or_default(), 2000),
+            output = tail(
+                &r.output.as_ref().map(Value::to_string).unwrap_or_default(),
+                2000
+            ),
             tb = tail(r.traceback.as_deref().unwrap_or("-"), 3000),
             logs = tail(&r.logs, 1500),
             schema = req.output_schema,
@@ -183,19 +226,32 @@ impl ToolRepairer for AiRepairer<'_> {
                 String::new()
             },
         );
-        let system = system_prompt(&self.python, &GenerateToolRequest {
-            permissions: req.permissions.clone(),
-            requirements: req.requirements.clone(),
-            ..Default::default()
-        });
+        let system = system_prompt(
+            &self.python,
+            &GenerateToolRequest {
+                permissions: req.permissions.clone(),
+                requirements: req.requirements.clone(),
+                ..Default::default()
+            },
+        );
         let reply = self.author.complete(&system, &user).await?;
         if let Some(index) = fenced(&reply, "json")
             .and_then(|j| serde_json::from_str::<Value>(&j).ok())
-            .and_then(|v| Some((v.get("drop_test")?.as_u64()? as usize, v["reason"].as_str().unwrap_or("").to_string())))
+            .and_then(|v| {
+                Some((
+                    v.get("drop_test")?.as_u64()? as usize,
+                    v["reason"].as_str().unwrap_or("").to_string(),
+                ))
+            })
         {
-            return Ok(Some(Repair::DropTest { index: index.0, reason: index.1 }));
+            return Ok(Some(Repair::DropTest {
+                index: index.0,
+                reason: index.1,
+            }));
         }
-        Ok(fenced(&reply, "python").or_else(|| fenced(&reply, "py")).map(Repair::Code))
+        Ok(fenced(&reply, "python")
+            .or_else(|| fenced(&reply, "py"))
+            .map(Repair::Code))
     }
 }
 
@@ -218,12 +274,22 @@ fn system_prompt(python: &str, req: &GenerateToolRequest) -> String {
          Write the description and messages in the language of the task.",
         pkgs = {
             let mut extra: Vec<String> = super::runtime::current()
-                .map(|i| i.packages.into_iter().filter(|(_, ok)| *ok).map(|(k, _)| k).collect())
+                .map(|i| {
+                    i.packages
+                        .into_iter()
+                        .filter(|(_, ok)| *ok)
+                        .map(|(k, _)| k)
+                        .collect()
+                })
                 .unwrap_or_default();
             extra.extend(req.requirements.iter().cloned());
             extra.sort();
             extra.dedup();
-            if extra.is_empty() { String::new() } else { format!(" plus installed: {}", extra.join(", ")) }
+            if extra.is_empty() {
+                String::new()
+            } else {
+                format!(" plus installed: {}", extra.join(", "))
+            }
         },
         net = allowed(p.network),
         shell = allowed(p.shell),
@@ -289,7 +355,11 @@ fn parse_draft(reply: &str) -> Result<Draft, String> {
         name: spec["name"].as_str().unwrap_or_default().to_string(),
         description: spec["description"].as_str().map(str::to_string),
         input_schema: spec.get("input_schema").cloned().unwrap_or(Value::Null),
-        output_schema: spec.get("output_schema").cloned().filter(Value::is_object).unwrap_or(Value::Null),
+        output_schema: spec
+            .get("output_schema")
+            .cloned()
+            .filter(Value::is_object)
+            .unwrap_or(Value::Null),
         tests,
         code,
     })
@@ -324,13 +394,21 @@ pub fn sanitize_name(raw: &str) -> String {
         }
     }
     let out = out.trim_matches('_').to_string();
-    let out = if out.starts_with(|c: char| c.is_ascii_digit()) { format!("tool_{out}") } else { out };
+    let out = if out.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("tool_{out}")
+    } else {
+        out
+    };
     out.chars().take(56).collect()
 }
 
 async fn unique_name(svc: &ToolService, base: &str) -> Result<String, ToolError> {
     for i in 1..100 {
-        let name = if i == 1 { base.to_string() } else { format!("{base}_{i}") };
+        let name = if i == 1 {
+            base.to_string()
+        } else {
+            format!("{base}_{i}")
+        };
         if matches!(svc.resolve_tool(&name).await, Err(ToolError::NotFound(_))) {
             return Ok(name);
         }
@@ -340,5 +418,7 @@ async fn unique_name(svc: &ToolService, base: &str) -> Result<String, ToolError>
 
 /// "Python 3.14.7 (standard library only)" / "… with numpy, pandas" — what the model may rely on.
 fn python_version() -> String {
-    super::runtime::current().map(|i| i.label()).unwrap_or_else(|| "Python 3".into())
+    super::runtime::current()
+        .map(|i| i.label())
+        .unwrap_or_else(|| "Python 3".into())
 }

@@ -400,12 +400,17 @@ fn is_skipped(el: ElementRef<'_>, is_root: bool) -> bool {
 /// Only a class's BEM block names what it is: `tm-page__main_has-sidebar` is the main
 /// column of a page that has a sidebar, `sidebar__item` is part of one.
 fn is_boilerplate_token(token: &str) -> bool {
-    if ["has-", "with-", "no-"].iter().any(|p| token.starts_with(p)) {
+    if ["has-", "with-", "no-"]
+        .iter()
+        .any(|p| token.starts_with(p))
+    {
         return false;
     }
     let block = token.split(['_']).next().unwrap_or(token);
     let block = block.split("--").next().unwrap_or(block);
-    block.split('-').any(|word| BOILERPLATE_HINTS.contains(&word))
+    block
+        .split('-')
+        .any(|word| BOILERPLATE_HINTS.contains(&word))
 }
 
 fn walk(el: ElementRef<'_>, w: &mut TextWriter, headings: &mut Vec<String>, is_root: bool) {
@@ -704,7 +709,11 @@ mod tests {
         let page = read_html(&html, "https://example.com/", &ReadOptions::default()).unwrap();
         assert!(page.text.contains("текст новости"), "{}", page.text);
         assert!(page.text.contains("Колонка"), "{}", page.text);
-        assert!(!page.text.contains("Реклама") && !page.text.contains("Мы используем"), "{}", page.text);
+        assert!(
+            !page.text.contains("Реклама") && !page.text.contains("Мы используем"),
+            "{}",
+            page.text
+        );
     }
 
     #[test]

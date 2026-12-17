@@ -123,9 +123,7 @@ impl ExecutionChangelogEntry {
                 duration_ms: Some(*duration_ms),
                 output: Some(output.clone()),
             },
-            ExecutionEvent::NodeFailed {
-                node_id, error, ..
-            } => Self {
+            ExecutionEvent::NodeFailed { node_id, error, .. } => Self {
                 at,
                 kind: "node.failed".into(),
                 node_id: Some(node_id.clone()),
@@ -135,9 +133,7 @@ impl ExecutionChangelogEntry {
                 duration_ms: None,
                 output: None,
             },
-            ExecutionEvent::ExecutionCompleted {
-                status, error, ..
-            } => Self {
+            ExecutionEvent::ExecutionCompleted { status, error, .. } => Self {
                 at,
                 kind: "execution.completed".into(),
                 node_id: None,

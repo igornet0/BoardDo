@@ -495,10 +495,16 @@ impl Objective {
     /// Drop dangling references and duplicate ids after edits / AI drafts.
     pub fn normalize(&mut self) {
         let mut seen = std::collections::HashSet::new();
-        self.items.retain(|i| !i.id.trim().is_empty() && seen.insert(i.id.clone()));
-        let ids: std::collections::HashSet<String> = self.items.iter().map(|i| i.id.clone()).collect();
+        self.items
+            .retain(|i| !i.id.trim().is_empty() && seen.insert(i.id.clone()));
+        let ids: std::collections::HashSet<String> =
+            self.items.iter().map(|i| i.id.clone()).collect();
         for item in &mut self.items {
-            if item.parent_id.as_ref().is_some_and(|p| !ids.contains(p) || p == &item.id) {
+            if item
+                .parent_id
+                .as_ref()
+                .is_some_and(|p| !ids.contains(p) || p == &item.id)
+            {
                 item.parent_id = None;
             }
             let own = item.id.clone();
@@ -546,7 +552,10 @@ impl Objective {
     /// Drop the dependency edges that close a cycle (they would block forever).
     fn break_dependency_cycles(&mut self) {
         for id in self.ordered_ids() {
-            let deps = self.item(&id).map(|i| i.depends_on.clone()).unwrap_or_default();
+            let deps = self
+                .item(&id)
+                .map(|i| i.depends_on.clone())
+                .unwrap_or_default();
             for dep in deps {
                 let cyclic = self.ancestors(&id).contains(&dep)
                     || self.subtree(&dep).contains(&id)
@@ -766,7 +775,15 @@ mod tests {
         o.items = vec![a, b, c, c1];
         o.normalize();
         let deps: usize = o.items.iter().map(|i| i.depends_on.len()).sum();
-        assert_eq!(deps, 1, "{:?}", o.items.iter().map(|i| (&i.id, &i.depends_on)).collect::<Vec<_>>());
+        assert_eq!(
+            deps,
+            1,
+            "{:?}",
+            o.items
+                .iter()
+                .map(|i| (&i.id, &i.depends_on))
+                .collect::<Vec<_>>()
+        );
         assert!(!o.ready_items().is_empty());
         assert!(o.ready_items().contains(&"i3.1".to_string()));
     }

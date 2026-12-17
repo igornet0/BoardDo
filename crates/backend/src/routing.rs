@@ -126,7 +126,11 @@ pub fn candidates_from(connections: &[Connection]) -> Vec<RouteCandidate> {
 }
 
 pub async fn candidates(state: &SharedState) -> Result<Vec<RouteCandidate>, String> {
-    let list = state.storage.list_connections().await.map_err(|e| e.to_string())?;
+    let list = state
+        .storage
+        .list_connections()
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(candidates_from(&list))
 }
 
@@ -221,7 +225,10 @@ pub async fn resolve(
     })
 }
 
-fn push_choices<'a>(chain: &mut Vec<(Uuid, String)>, choices: impl Iterator<Item = &'a RouteChoice>) {
+fn push_choices<'a>(
+    chain: &mut Vec<(Uuid, String)>,
+    choices: impl Iterator<Item = &'a RouteChoice>,
+) {
     for c in choices {
         let key = (c.connection_id, c.model.clone());
         if !chain.contains(&key) {
@@ -266,7 +273,10 @@ mod tests {
         b.failure(key.clone(), t0);
         assert!(!b.available(&key, t0));
         assert!(!b.available(&key, t0 + COOL_DOWN - Duration::from_secs(1)));
-        assert!(b.available(&key, t0 + COOL_DOWN), "probe allowed after cool-down");
+        assert!(
+            b.available(&key, t0 + COOL_DOWN),
+            "probe allowed after cool-down"
+        );
         // Failed probe re-opens immediately.
         b.failure(key.clone(), t0 + COOL_DOWN);
         assert!(!b.available(&key, t0 + COOL_DOWN + Duration::from_secs(1)));
@@ -289,26 +299,57 @@ mod tests {
     #[test]
     fn candidates_cover_models_and_skip_unusable_connections() {
         let list = vec![
-            conn(1, "anthropic", json!({ "provider": "anthropic" }), true, true),
-            conn(2, "openai", json!({ "base_url": "http://127.0.0.1:1/v1", "models": ["qwen", "llama"], "default_model": "qwen" }), true, true),
+            conn(
+                1,
+                "anthropic",
+                json!({ "provider": "anthropic" }),
+                true,
+                true,
+            ),
+            conn(
+                2,
+                "openai",
+                json!({ "base_url": "http://127.0.0.1:1/v1", "models": ["qwen", "llama"], "default_model": "qwen" }),
+                true,
+                true,
+            ),
             conn(3, "openai", json!({}), false, true),
             conn(4, "openai", json!({}), true, false),
             conn(5, "telegram", json!({}), true, true),
         ];
         let c = candidates_from(&list);
-        let claude: Vec<_> = c.iter().filter(|c| c.connection_id == Uuid::from_u128(1)).collect();
+        let claude: Vec<_> = c
+            .iter()
+            .filter(|c| c.connection_id == Uuid::from_u128(1))
+            .collect();
         assert!(claude.iter().any(|c| c.model == "claude-opus-5-5"));
-        assert!(claude.iter().all(|c| c.provider == LlmProvider::Anthropic && !c.local));
-        let local: Vec<_> = c.iter().filter(|c| c.connection_id == Uuid::from_u128(2)).collect();
-        assert_eq!(local.iter().map(|c| c.model.as_str()).collect::<Vec<_>>(), ["qwen", "llama"]);
+        assert!(
+            claude
+                .iter()
+                .all(|c| c.provider == LlmProvider::Anthropic && !c.local)
+        );
+        let local: Vec<_> = c
+            .iter()
+            .filter(|c| c.connection_id == Uuid::from_u128(2))
+            .collect();
+        assert_eq!(
+            local.iter().map(|c| c.model.as_str()).collect::<Vec<_>>(),
+            ["qwen", "llama"]
+        );
         assert!(local.iter().all(|c| c.local));
-        assert!(c.iter().all(|c| [1, 2].contains(&c.connection_id.as_u128())));
+        assert!(
+            c.iter()
+                .all(|c| [1, 2].contains(&c.connection_id.as_u128()))
+        );
     }
 
     #[test]
     fn default_model_is_always_a_candidate() {
         let m = connection_models("openai", &json!({ "models": ["a"], "default_model": "b" }));
-        assert_eq!(m.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(
+            m.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
     }
 
     #[test]
@@ -360,18 +401,34 @@ mod tests {
         (format!("http://{addr}/v1"), seen)
     }
 
-    async fn add_connection(state: &SharedState, base_url: &str, models: &[&str], default: &str) -> Uuid {
+    async fn add_connection(
+        state: &SharedState,
+        base_url: &str,
+        models: &[&str],
+        default: &str,
+    ) -> Uuid {
         let id = Uuid::now_v7();
         let secret_ref = format!("connection:{id}");
         state
             .secrets
-            .set(&secret_ref, json!({ "api_key": "sk-local" }).to_string().as_bytes())
+            .set(
+                &secret_ref,
+                json!({ "api_key": "sk-local" }).to_string().as_bytes(),
+            )
             .await
             .unwrap();
         let config = json!({ "base_url": base_url, "models": models, "default_model": default });
         state
             .storage
-            .insert_connection(id, "Local", "openai", &config, Some(&secret_ref), true, chrono::Utc::now())
+            .insert_connection(
+                id,
+                "Local",
+                "openai",
+                &config,
+                Some(&secret_ref),
+                true,
+                chrono::Utc::now(),
+            )
             .await
             .unwrap();
         id
@@ -383,11 +440,20 @@ mod tests {
         let (url, seen) = mock_openai().await;
         let id = add_connection(&state, &url, &["bad", "good"], "bad").await;
 
-        let llm = crate::objectives::llm::resolve_connection_for(&state, Some(id), None, TaskKind::Generation)
-            .await
-            .unwrap();
+        let llm = crate::objectives::llm::resolve_connection_for(
+            &state,
+            Some(id),
+            None,
+            TaskKind::Generation,
+        )
+        .await
+        .unwrap();
         assert_eq!(llm.model, "bad", "connection default model stays primary");
-        assert!(llm.fallbacks.iter().any(|(c, _, m)| *c == id && m == "good"));
+        assert!(
+            llm.fallbacks
+                .iter()
+                .any(|(c, _, m)| *c == id && m == "good")
+        );
 
         let text = llm.chat("s", "u", 0.0, 64, 5_000).await.unwrap();
         assert_eq!(text, "from good");
@@ -401,9 +467,14 @@ mod tests {
         let (url, seen) = mock_openai().await;
         let id = add_connection(&state, &url, &["bad", "good"], "good").await;
 
-        let llm = crate::objectives::llm::resolve_connection_for(&state, Some(id), Some("bad"), TaskKind::Planning)
-            .await
-            .unwrap();
+        let llm = crate::objectives::llm::resolve_connection_for(
+            &state,
+            Some(id),
+            Some("bad"),
+            TaskKind::Planning,
+        )
+        .await
+        .unwrap();
         assert_eq!(llm.model, "bad");
         assert!(llm.fallbacks.is_empty());
         let err = llm.chat("s", "u", 0.0, 64, 5_000).await.unwrap_err();
@@ -418,14 +489,22 @@ mod tests {
         let (url, seen) = mock_openai().await;
         let id = add_connection(&state, &url, &["invalid", "good"], "invalid").await;
 
-        let llm = crate::objectives::llm::resolve_connection_for(&state, Some(id), None, TaskKind::Generation)
-            .await
-            .unwrap();
+        let llm = crate::objectives::llm::resolve_connection_for(
+            &state,
+            Some(id),
+            None,
+            TaskKind::Generation,
+        )
+        .await
+        .unwrap();
         assert!(!llm.fallbacks.is_empty());
         let err = llm.chat("s", "u", 0.0, 64, 5_000).await.unwrap_err();
         assert!(err.contains("400"), "{err}");
         assert_eq!(*seen.lock().unwrap(), ["invalid"]);
-        assert!(is_available(id, "invalid"), "client errors do not trip the breaker");
+        assert!(
+            is_available(id, "invalid"),
+            "client errors do not trip the breaker"
+        );
     }
 
     #[tokio::test]
@@ -434,16 +513,35 @@ mod tests {
         let (url, seen) = mock_openai().await;
         let id = add_connection(&state, &url, &["alpha", "beta"], "alpha").await;
 
-        let first = resolve(&state, TaskKind::Generation, None, None, CallSize::default()).await.unwrap();
+        let first = resolve(
+            &state,
+            TaskKind::Generation,
+            None,
+            None,
+            CallSize::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(first.connection_id, id);
         let primary = first.model.clone();
         for _ in 0..FAILURE_THRESHOLD {
             record_failure(id, &primary);
         }
-        let second = resolve(&state, TaskKind::Generation, None, None, CallSize::default()).await.unwrap();
+        let second = resolve(
+            &state,
+            TaskKind::Generation,
+            None,
+            None,
+            CallSize::default(),
+        )
+        .await
+        .unwrap();
         assert_ne!(second.model, primary, "tripped model is not routed to");
         assert!(second.fallbacks.iter().all(|(_, _, m)| *m != primary));
-        assert_eq!(second.chat("s", "u", 0.0, 64, 5_000).await.unwrap(), format!("from {}", second.model));
+        assert_eq!(
+            second.chat("s", "u", 0.0, 64, 5_000).await.unwrap(),
+            format!("from {}", second.model)
+        );
         assert_eq!(seen.lock().unwrap().len(), 1);
         record_success(id, &primary);
     }
@@ -451,7 +549,9 @@ mod tests {
     #[tokio::test]
     async fn no_connection_is_an_error() {
         let state = crate::objectives::tests::test_state().await;
-        let err = resolve(&state, TaskKind::Planning, None, None, CallSize::default()).await.unwrap_err();
+        let err = resolve(&state, TaskKind::Planning, None, None, CallSize::default())
+            .await
+            .unwrap_err();
         assert!(!err.is_empty());
     }
 }

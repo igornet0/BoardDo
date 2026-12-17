@@ -238,7 +238,9 @@ pub fn install_root() -> PathBuf {
     if let Some(dir) = std::env::var_os("PROJECTHUB_DIR") {
         return PathBuf::from(dir);
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
     home.join(".cache/boarddo/extensions/projecthub")
 }
 
@@ -257,7 +259,10 @@ impl ProjectHub {
         Ok(())
     }
 
-    pub async fn update<F: FnOnce(&mut ExtensionConfig)>(&self, f: F) -> Result<ExtensionConfig, String> {
+    pub async fn update<F: FnOnce(&mut ExtensionConfig)>(
+        &self,
+        f: F,
+    ) -> Result<ExtensionConfig, String> {
         let mut cfg = self.config().await;
         f(&mut cfg);
         self.save(cfg.clone()).await?;
@@ -337,7 +342,11 @@ impl ProjectHub {
     }
 
     /// Kick off install / reinstall in the background.
-    pub fn start_install(self: &Arc<Self>, repo: Option<String>, branch: Option<String>) -> Result<(), String> {
+    pub fn start_install(
+        self: &Arc<Self>,
+        repo: Option<String>,
+        branch: Option<String>,
+    ) -> Result<(), String> {
         {
             let mut job = self.install.lock().map_err(|_| "install state poisoned")?;
             if job.running {
@@ -379,7 +388,11 @@ impl ProjectHub {
     /// Re-run `--self-test` of the installed binary.
     pub async fn self_test(&self) -> Result<Value, String> {
         let cfg = self.config().await;
-        let binary = cfg.binary.clone().filter(|b| b.is_file()).ok_or("ProjectHub is not installed")?;
+        let binary = cfg
+            .binary
+            .clone()
+            .filter(|b| b.is_file())
+            .ok_or("ProjectHub is not installed")?;
         let report = install::self_test(&binary).await?;
         self.update(|c| c.self_test = Some(report.clone())).await?;
         Ok(report)
@@ -409,14 +422,25 @@ impl ProjectHub {
         self.stop().await;
         let root = install_root();
         let managed = self.config().await.is_managed_build();
-        self.save(ExtensionConfig { ignore_detected: true, ..ExtensionConfig::default() }).await?;
+        self.save(ExtensionConfig {
+            ignore_detected: true,
+            ..ExtensionConfig::default()
+        })
+        .await?;
         self.with_job(|j| *j = InstallJob::default());
         *self.detection.lock().await = None;
         if managed
-            && root.starts_with(std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".cache"))
+            && root.starts_with(
+                std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .unwrap_or_default()
+                    .join(".cache"),
+            )
             && root.is_dir()
         {
-            tokio::fs::remove_dir_all(&root).await.map_err(|e| e.to_string())?;
+            tokio::fs::remove_dir_all(&root)
+                .await
+                .map_err(|e| e.to_string())?;
         }
         Ok(())
     }
@@ -448,7 +472,9 @@ impl ProjectHub {
             Some(b) => detection
                 .find(b)
                 .ok_or_else(|| format!("{} is not a detected ProjectHub server", b.display()))?,
-            None => detection.best().ok_or("no installed ProjectHub found on this machine")?,
+            None => detection
+                .best()
+                .ok_or("no installed ProjectHub found on this machine")?,
         }
         .clone();
         let report = install::self_test(&candidate.binary).await?;
@@ -469,7 +495,10 @@ impl ProjectHub {
                 c.source = Some(candidate.source.clone());
                 c.binary = Some(candidate.binary.clone());
                 c.source_dir = None;
-                c.version = candidate.version.clone().or_else(|| report["version"].as_str().map(str::to_string));
+                c.version = candidate
+                    .version
+                    .clone()
+                    .or_else(|| report["version"].as_str().map(str::to_string));
                 c.installed_at = Some(Utc::now());
                 c.self_test = Some(report.clone());
             })
@@ -501,7 +530,9 @@ impl ProjectHub {
         let detection = self.detection(true).await;
         if detection.best().is_none() {
             if cfg.installed {
-                self.set_error(Some("ProjectHub binary is missing — reinstall or install the desktop app".into()));
+                self.set_error(Some(
+                    "ProjectHub binary is missing — reinstall or install the desktop app".into(),
+                ));
             }
             return Ok(());
         }
@@ -559,19 +590,28 @@ impl ProjectHub {
         }
         let cfg = self.config().await;
         if !cfg.installed {
-            return Err("ProjectHub is not installed — open ProjectHub in BoardDo and install it".into());
+            return Err(
+                "ProjectHub is not installed — open ProjectHub in BoardDo and install it".into(),
+            );
         }
         if !cfg.enabled {
-            return Err("ProjectHub is installed but disabled — enable it in the ProjectHub panel".into());
+            return Err(
+                "ProjectHub is installed but disabled — enable it in the ProjectHub panel".into(),
+            );
         }
         self.start().await?;
         let guard = self.running.lock().await;
-        guard.as_ref().map(|r| r.client.clone()).ok_or_else(|| "ProjectHub did not start".into())
+        guard
+            .as_ref()
+            .map(|r| r.client.clone())
+            .ok_or_else(|| "ProjectHub did not start".into())
     }
 
     pub async fn is_running(&self) -> bool {
         let mut guard = self.running.lock().await;
-        guard.as_mut().is_some_and(|r| matches!(r.child.try_wait(), Ok(None)))
+        guard
+            .as_mut()
+            .is_some_and(|r| matches!(r.child.try_wait(), Ok(None)))
     }
 
     /// Restart a crashed sidecar while the extension is enabled.
@@ -611,7 +651,10 @@ async fn spawn(binary: &std::path::Path, cfg: &ExtensionConfig) -> Result<Runnin
         .arg(&cfg.commands)
         // Secrets via env, not argv (visible in `ps`).
         .env("PROJECT_HUB_TOKEN", &token)
-        .env("RUST_LOG", std::env::var("PROJECTHUB_LOG").unwrap_or_else(|_| "info".into()))
+        .env(
+            "RUST_LOG",
+            std::env::var("PROJECTHUB_LOG").unwrap_or_else(|_| "info".into()),
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())

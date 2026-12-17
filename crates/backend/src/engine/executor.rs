@@ -281,16 +281,21 @@ impl Executor {
             let outcome = match settled {
                 Some(outcome) => outcome,
                 None => {
-                    let outcome = handler.execute(node, &mut ctx).await.and_then(|output| {
-                        match descriptor {
-                            Some(d) => boarddo_shared::v2::verify_result(d, &output.data)
-                                .map(|()| output)
-                                .map_err(|reason| format!("verification failed: {reason}")),
-                            None => Ok(output),
-                        }
-                    });
+                    let outcome =
+                        handler
+                            .execute(node, &mut ctx)
+                            .await
+                            .and_then(|output| match descriptor {
+                                Some(d) => boarddo_shared::v2::verify_result(d, &output.data)
+                                    .map(|()| output)
+                                    .map_err(|reason| format!("verification failed: {reason}")),
+                                None => Ok(output),
+                            });
                     if let Some((journal, key)) = &guard {
-                        let recorded = outcome.as_ref().map(|o| o.data.clone()).map_err(Clone::clone);
+                        let recorded = outcome
+                            .as_ref()
+                            .map(|o| o.data.clone())
+                            .map_err(Clone::clone);
                         let retry_safe = match &recorded {
                             Ok(_) => false,
                             Err(e) => boarddo_shared::v2::failure_had_no_effect(
@@ -547,19 +552,28 @@ mod verification_tests {
         let a = exec(&r, "a");
         assert_eq!(a.status, ExecutionStatus::Failed);
         let err = a.error.as_deref().unwrap();
-        assert!(err.starts_with("verification failed:") && err.contains("status"), "{err}");
+        assert!(
+            err.starts_with("verification failed:") && err.contains("status"),
+            "{err}"
+        );
         assert!(r.node_executions.iter().all(|n| n.node_id != "after"));
     }
 
     #[tokio::test]
     async fn reported_failure_is_recorded_but_run_continues() {
         let r = run(
-            Fixed("alertwim.alert", json!({ "delivered": false, "error": "window closed" })),
+            Fixed(
+                "alertwim.alert",
+                json!({ "delivered": false, "error": "window closed" }),
+            ),
             node("a", "alertwim.alert", json!({ "message": "hi" })),
         )
         .await;
         assert_eq!(r.status, ExecutionStatus::Completed, "{:?}", r.error);
-        assert_eq!(r.error.as_deref(), Some("node `a`: degraded: window closed"));
+        assert_eq!(
+            r.error.as_deref(),
+            Some("node `a`: degraded: window closed")
+        );
         let a = exec(&r, "a");
         assert_eq!(a.status, ExecutionStatus::Completed);
         assert_eq!(a.error.as_deref(), Some("degraded: window closed"));
@@ -674,7 +688,11 @@ mod verification_tests {
         let calls = Arc::new(std::sync::atomic::AtomicU32::new(0));
         for _ in 0..2 {
             let r = run_in(
-                Arc::new(Counted("web.search", json!({ "results": [] }), calls.clone())),
+                Arc::new(Counted(
+                    "web.search",
+                    json!({ "results": [] }),
+                    calls.clone(),
+                )),
                 node("a", "web.search", json!({ "query": "x" })),
                 journaled_ctx(Uuid::nil(), &s),
             )

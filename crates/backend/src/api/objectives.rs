@@ -7,9 +7,8 @@ use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use boarddo_shared::v2::{
     CreateObjectiveRequest, Objective, ObjectiveAssistMode, ObjectiveAssistRequest,
-    ObjectiveAssistResponse,
-    ObjectiveItemKind, ObjectiveItemStatus, ObjectiveStatus, RunObjectiveRequest,
-    UpdateObjectiveItemRequest,
+    ObjectiveAssistResponse, ObjectiveItemKind, ObjectiveItemStatus, ObjectiveStatus,
+    RunObjectiveRequest, UpdateObjectiveItemRequest,
 };
 use chrono::Utc;
 use uuid::Uuid;
@@ -27,7 +26,10 @@ pub fn router() -> Router<SharedState> {
         .route("/objectives/{id}/run", post(run))
         .route("/objectives/{id}/stop", post(stop))
         .route("/objectives/{id}/items/{item_id}", patch(update_item))
-        .route("/objectives/{id}/items/{item_id}/scenario", post(item_scenario))
+        .route(
+            "/objectives/{id}/items/{item_id}/scenario",
+            post(item_scenario),
+        )
 }
 
 fn bad(err: String) -> (StatusCode, String) {
@@ -73,7 +75,10 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(req): Json<CreateObjectiveRequest>,
 ) -> ApiResult<Objective> {
-    objectives::update(&state, id, req).await.map(Json).map_err(bad)
+    objectives::update(&state, id, req)
+        .await
+        .map(Json)
+        .map_err(bad)
 }
 
 async fn remove(
@@ -93,7 +98,9 @@ async fn assist_objective(
     Json(req): Json<ObjectiveAssistRequest>,
 ) -> ApiResult<ObjectiveAssistResponse> {
     let current = load(&state, id).await?;
-    let model = llm::resolve_for(&state, &current, boarddo_shared::v2::TaskKind::Planning).await.map_err(bad)?;
+    let model = llm::resolve_for(&state, &current, boarddo_shared::v2::TaskKind::Planning)
+        .await
+        .map_err(bad)?;
     let project = runner::project_context(&current).await;
     let draft = assist::draft(&model, &current, &req, project.as_deref())
         .await
@@ -113,7 +120,11 @@ async fn assist_objective(
     let used_model = model.model.clone();
     let objective = objectives::mutate(&state, id, |o| {
         if o.status == ObjectiveStatus::Running && req.item_id.is_none() {
-            return Err(tr(o, "Нельзя перестраивать цель во время выполнения", "Cannot restructure a running objective"));
+            return Err(tr(
+                o,
+                "Нельзя перестраивать цель во время выполнения",
+                "Cannot restructure a running objective",
+            ));
         }
         let note = assist::apply(o, &draft, &req);
         if req.mode == ObjectiveAssistMode::Refine
@@ -124,11 +135,25 @@ async fn assist_objective(
             o.finished_at = None;
         }
         let mut msg = match req.item_id.as_deref().and_then(|i| o.item(i)) {
-            Some(item) => format!("{} «{}» ({used_model})", tr(o, "✦ ИИ разбил пункт", "✦ AI split item"), item.title),
+            Some(item) => format!(
+                "{} «{}» ({used_model})",
+                tr(o, "✦ ИИ разбил пункт", "✦ AI split item"),
+                item.title
+            ),
             None if req.mode == ObjectiveAssistMode::Refine => {
-                format!("{} ({used_model})", tr(o, "✦ ИИ добавил пункты доработки", "✦ AI added refinement items"))
+                format!(
+                    "{} ({used_model})",
+                    tr(
+                        o,
+                        "✦ ИИ добавил пункты доработки",
+                        "✦ AI added refinement items"
+                    )
+                )
             }
-            None => format!("{} ({used_model})", tr(o, "✦ ИИ заполнил цель", "✦ AI filled the objective")),
+            None => format!(
+                "{} ({used_model})",
+                tr(o, "✦ ИИ заполнил цель", "✦ AI filled the objective")
+            ),
         };
         if let Some(note) = note {
             msg.push_str(&format!(" — {note}"));
@@ -178,7 +203,11 @@ async fn update_item(
     }
     let mut updated = objectives::mutate(&state, id, |o| {
         if !o.is_leaf(&item_id) && req.status.is_some() {
-            return Err(tr(o, "Статус пункта с подпунктами считается автоматически", "Status of an item with sub-items is derived"));
+            return Err(tr(
+                o,
+                "Статус пункта с подпунктами считается автоматически",
+                "Status of an item with sub-items is derived",
+            ));
         }
         let item = o
             .item_mut(&item_id)
@@ -243,7 +272,10 @@ async fn update_item(
             if let Some(ph_status) = ph_status {
                 let pushed = match crate::projecthub::client().await {
                     Ok(client) => client
-                        .patch(&format!("tasks/{task_id}"), serde_json::json!({ "status": ph_status }))
+                        .patch(
+                            &format!("tasks/{task_id}"),
+                            serde_json::json!({ "status": ph_status }),
+                        )
                         .await
                         .map(|_| ()),
                     Err(err) => Err(err),
@@ -261,7 +293,11 @@ async fn update_item(
                             tracing::warn!(error = %err, "projecthub.task_status_push_failed");
                             let msg = format!(
                                 "{}: {err}",
-                                tr(o, "Статус задачи в ProjectHub не обновлён", "ProjectHub task status was not updated")
+                                tr(
+                                    o,
+                                    "Статус задачи в ProjectHub не обновлён",
+                                    "ProjectHub task status was not updated"
+                                )
                             );
                             o.push_log("warning", Some(&item_id), msg);
                         }
@@ -303,8 +339,13 @@ async fn item_scenario(
         .cloned()
         .ok_or((StatusCode::NOT_FOUND, format!("item `{item_id}` not found")))?;
     if !o.is_leaf(&item_id) {
-        return Err((StatusCode::BAD_REQUEST, tr(&o, "У пункта есть подпункты", "Item has sub-items")));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            tr(&o, "У пункта есть подпункты", "Item has sub-items"),
+        ));
     }
-    runner::ensure_scenario(&state, &o, &item).await.map_err(bad)?;
+    runner::ensure_scenario(&state, &o, &item)
+        .await
+        .map_err(bad)?;
     load(&state, id).await.map(Json)
 }

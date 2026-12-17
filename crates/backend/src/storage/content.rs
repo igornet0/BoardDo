@@ -2,13 +2,13 @@
 
 use boarddo_shared::v2::{
     AudienceProfile, BrandProfile, BrandVoice, ContentBrief, ContentCalendarEntry,
-    ContentChannelId, ContentEngineSnapshot, ContentFormatType, ContentGraphEdge,
-    ContentIdea, ContentInsight, ContentItem, ContentLifecycle, ContentObjective,
-    ContentProject, ContentPublication, ContentSourceRef, ContentStrategy, ContentVersion,
-    CtaType, item_from_legacy_draft, ContentDraft,
+    ContentChannelId, ContentDraft, ContentEngineSnapshot, ContentFormatType, ContentGraphEdge,
+    ContentIdea, ContentInsight, ContentItem, ContentLifecycle, ContentObjective, ContentProject,
+    ContentPublication, ContentSourceRef, ContentStrategy, ContentVersion, CtaType,
+    item_from_legacy_draft,
 };
 use chrono::Utc;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -311,11 +311,12 @@ impl Storage {
         &self,
         goal_id: Uuid,
     ) -> anyhow::Result<Option<ContentProject>> {
-        let row: Option<ProjectRow> =
-            sqlx::query_as("SELECT * FROM content_projects WHERE goal_id = ? ORDER BY updated_at DESC LIMIT 1")
-                .bind(goal_id.to_string())
-                .fetch_optional(&self.pool)
-                .await?;
+        let row: Option<ProjectRow> = sqlx::query_as(
+            "SELECT * FROM content_projects WHERE goal_id = ? ORDER BY updated_at DESC LIMIT 1",
+        )
+        .bind(goal_id.to_string())
+        .fetch_optional(&self.pool)
+        .await?;
         row.map(row_to_project).transpose()
     }
 
@@ -367,9 +368,7 @@ impl Storage {
                 .fetch_all(&self.pool)
                 .await?;
         rows.into_iter()
-            .map(|r| -> anyhow::Result<AudienceProfile> {
-                Ok(serde_json::from_str(&r.payload)?)
-            })
+            .map(|r| -> anyhow::Result<AudienceProfile> { Ok(serde_json::from_str(&r.payload)?) })
             .collect()
     }
 
@@ -427,9 +426,7 @@ impl Storage {
                 .fetch_all(&self.pool)
                 .await?;
         rows.into_iter()
-            .map(|r| -> anyhow::Result<ContentIdea> {
-                Ok(serde_json::from_str(&r.payload)?)
-            })
+            .map(|r| -> anyhow::Result<ContentIdea> { Ok(serde_json::from_str(&r.payload)?) })
             .collect()
     }
 
@@ -619,15 +616,14 @@ impl Storage {
     }
 
     pub async fn list_insights(&self, run_id: Uuid) -> anyhow::Result<Vec<ContentInsight>> {
-        let rows: Vec<InsightRow> =
-            sqlx::query_as("SELECT * FROM content_insights WHERE run_id = ? ORDER BY created_at DESC")
-                .bind(run_id.to_string())
-                .fetch_all(&self.pool)
-                .await?;
+        let rows: Vec<InsightRow> = sqlx::query_as(
+            "SELECT * FROM content_insights WHERE run_id = ? ORDER BY created_at DESC",
+        )
+        .bind(run_id.to_string())
+        .fetch_all(&self.pool)
+        .await?;
         rows.into_iter()
-            .map(|r| -> anyhow::Result<ContentInsight> {
-                Ok(serde_json::from_str(&r.payload)?)
-            })
+            .map(|r| -> anyhow::Result<ContentInsight> { Ok(serde_json::from_str(&r.payload)?) })
             .collect()
     }
 
@@ -644,7 +640,10 @@ impl Storage {
         Ok(())
     }
 
-    pub async fn list_calendar(&self, project_id: Uuid) -> anyhow::Result<Vec<ContentCalendarEntry>> {
+    pub async fn list_calendar(
+        &self,
+        project_id: Uuid,
+    ) -> anyhow::Result<Vec<ContentCalendarEntry>> {
         let rows: Vec<CalendarRow> =
             sqlx::query_as("SELECT * FROM content_calendar WHERE project_id = ?")
                 .bind(project_id.to_string())
@@ -766,7 +765,11 @@ fn row_to_item(row: ItemRow) -> anyhow::Result<ContentItem> {
             .transpose()?,
         idea_id: row.idea_id.as_deref().map(Uuid::parse_str).transpose()?,
         brief_id: row.brief_id.as_deref().map(Uuid::parse_str).transpose()?,
-        audience_id: row.audience_id.as_deref().map(Uuid::parse_str).transpose()?,
+        audience_id: row
+            .audience_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()?,
         pillar_id: row.pillar_id.as_deref().map(Uuid::parse_str).transpose()?,
         experiment_id: row
             .experiment_id
@@ -783,7 +786,11 @@ fn row_to_item(row: ItemRow) -> anyhow::Result<ContentItem> {
         explainability: serde_json::from_str(&row.explainability).unwrap_or_default(),
         quality_gates: serde_json::from_str(&row.quality_gates).unwrap_or_default(),
         scheduled_at: row.scheduled_at.as_deref().map(parse_dt).transpose()?,
-        legacy_draft_id: row.legacy_draft_id.as_deref().map(Uuid::parse_str).transpose()?,
+        legacy_draft_id: row
+            .legacy_draft_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()?,
         metadata: serde_json::from_str(&row.metadata).unwrap_or_default(),
         created_at: parse_dt(&row.created_at)?,
         updated_at: parse_dt(&row.updated_at)?,

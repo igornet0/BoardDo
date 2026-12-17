@@ -50,10 +50,18 @@ fn number(node: &Node, ctx: &ExecutionContext, key: &str) -> Option<u64> {
 }
 
 fn flag(node: &Node, key: &str) -> bool {
-    node.config.get(key).and_then(Value::as_bool).unwrap_or(false)
+    node.config
+        .get(key)
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
-async fn project_id(client: &PhClient, node: &Node, ctx: &ExecutionContext, kind: &str) -> Result<String, String> {
+async fn project_id(
+    client: &PhClient,
+    node: &Node,
+    ctx: &ExecutionContext,
+    kind: &str,
+) -> Result<String, String> {
     let raw = text(node, ctx, "project")
         .or_else(|| text(node, ctx, "project_id"))
         .ok_or_else(|| format!("{kind}: `project` is required (id or name)"))?;
@@ -72,12 +80,16 @@ impl NodeHandler for ProjectHubNode {
 
     async fn execute(&self, node: &Node, ctx: &mut ExecutionContext) -> Result<NodeOutput, String> {
         let kind = self.0;
-        let client = projecthub::client().await.map_err(|e| format!("{kind}: {e}"))?;
+        let client = projecthub::client()
+            .await
+            .map_err(|e| format!("{kind}: {e}"))?;
         let ctx = &*ctx;
         let out = match kind {
             PROJECTS => {
                 let limit = number(node, ctx, "limit").unwrap_or(50).clamp(1, 500);
-                let q = text(node, ctx, "query").map(|q| format!("&q={}", urlencode(&q))).unwrap_or_default();
+                let q = text(node, ctx, "query")
+                    .map(|q| format!("&q={}", urlencode(&q)))
+                    .unwrap_or_default();
                 client.get(&format!("projects?limit={limit}{q}")).await?
             }
             PROJECT => {
@@ -89,12 +101,21 @@ impl NodeHandler for ProjectHubNode {
                 match text(node, ctx, "action").as_deref().unwrap_or("read") {
                     "refresh" => {
                         client
-                            .post(&format!("projects/{id}/brdd/refresh"), json!({ "force_snapshot": flag(node, "force_snapshot") }))
+                            .post(
+                                &format!("projects/{id}/brdd/refresh"),
+                                json!({ "force_snapshot": flag(node, "force_snapshot") }),
+                            )
                             .await?
                     }
                     "notes" => {
-                        let markdown = text(node, ctx, "notes").ok_or(format!("{kind}: `notes` is required"))?;
-                        client.put(&format!("projects/{id}/brdd/notes"), json!({ "markdown": markdown })).await?
+                        let markdown = text(node, ctx, "notes")
+                            .ok_or(format!("{kind}: `notes` is required"))?;
+                        client
+                            .put(
+                                &format!("projects/{id}/brdd/notes"),
+                                json!({ "markdown": markdown }),
+                            )
+                            .await?
                     }
                     _ => client.get(&format!("projects/{id}/brdd")).await?,
                 }
@@ -103,22 +124,37 @@ impl NodeHandler for ProjectHubNode {
                 let id = project_id(&client, node, ctx, kind).await?;
                 match text(node, ctx, "action").as_deref().unwrap_or("tree") {
                     "file" => {
-                        let path = text(node, ctx, "path").ok_or(format!("{kind}: `path` is required"))?;
-                        let max = number(node, ctx, "max_bytes").map(|m| format!("&max_bytes={m}")).unwrap_or_default();
-                        client.get(&format!("projects/{id}/file?path={}{max}", urlencode(&path))).await?
+                        let path =
+                            text(node, ctx, "path").ok_or(format!("{kind}: `path` is required"))?;
+                        let max = number(node, ctx, "max_bytes")
+                            .map(|m| format!("&max_bytes={m}"))
+                            .unwrap_or_default();
+                        client
+                            .get(&format!(
+                                "projects/{id}/file?path={}{max}",
+                                urlencode(&path)
+                            ))
+                            .await?
                     }
                     "search" => {
-                        let q = text(node, ctx, "query").ok_or(format!("{kind}: `query` is required"))?;
+                        let q = text(node, ctx, "query")
+                            .ok_or(format!("{kind}: `query` is required"))?;
                         let limit = number(node, ctx, "limit").unwrap_or(100);
                         client
-                            .get(&format!("projects/{id}/search?q={}&limit={limit}", urlencode(&q)))
+                            .get(&format!(
+                                "projects/{id}/search?q={}&limit={limit}",
+                                urlencode(&q)
+                            ))
                             .await?
                     }
                     _ => {
                         let path = text(node, ctx, "path").unwrap_or_default();
                         let depth = number(node, ctx, "depth").unwrap_or(2);
                         client
-                            .get(&format!("projects/{id}/tree?path={}&depth={depth}", urlencode(&path)))
+                            .get(&format!(
+                                "projects/{id}/tree?path={}&depth={depth}",
+                                urlencode(&path)
+                            ))
                             .await?
                     }
                 }
@@ -126,12 +162,17 @@ impl NodeHandler for ProjectHubNode {
             GIT => {
                 let id = project_id(&client, node, ctx, kind).await?;
                 let limit = number(node, ctx, "limit").unwrap_or(20);
-                client.get(&format!("projects/{id}/git?limit={limit}")).await?
+                client
+                    .get(&format!("projects/{id}/git?limit={limit}"))
+                    .await?
             }
             TASKS => {
                 let mut q = Vec::new();
                 if text(node, ctx, "project").is_some() || text(node, ctx, "project_id").is_some() {
-                    q.push(format!("project_id={}", project_id(&client, node, ctx, kind).await?));
+                    q.push(format!(
+                        "project_id={}",
+                        project_id(&client, node, ctx, kind).await?
+                    ));
                 }
                 for key in ["status", "source", "ids"] {
                     if let Some(v) = text(node, ctx, key) {
@@ -143,11 +184,13 @@ impl NodeHandler for ProjectHubNode {
                 json!({ "count": count, "tasks": tasks })
             }
             TASK_CREATE => {
-                let title = text(node, ctx, "title").ok_or(format!("{kind}: `title` is required"))?;
-                let project = match text(node, ctx, "project").or_else(|| text(node, ctx, "project_id")) {
-                    Some(_) => Some(project_id(&client, node, ctx, kind).await?),
-                    None => None,
-                };
+                let title =
+                    text(node, ctx, "title").ok_or(format!("{kind}: `title` is required"))?;
+                let project =
+                    match text(node, ctx, "project").or_else(|| text(node, ctx, "project_id")) {
+                        Some(_) => Some(project_id(&client, node, ctx, kind).await?),
+                        None => None,
+                    };
                 let created = client
                     .post(
                         "tasks",
@@ -165,13 +208,19 @@ impl NodeHandler for ProjectHubNode {
                     .await?;
                 if flag(node, "github_issue") {
                     let id = created["id"].as_str().unwrap_or_default();
-                    client.post(&format!("tasks/{id}/github-issue"), json!({ "labels": ["boarddo"] })).await?
+                    client
+                        .post(
+                            &format!("tasks/{id}/github-issue"),
+                            json!({ "labels": ["boarddo"] }),
+                        )
+                        .await?
                 } else {
                     created
                 }
             }
             TASK_UPDATE => {
-                let id = text(node, ctx, "task_id").ok_or(format!("{kind}: `task_id` is required"))?;
+                let id =
+                    text(node, ctx, "task_id").ok_or(format!("{kind}: `task_id` is required"))?;
                 let mut patch = serde_json::Map::new();
                 for key in ["status", "title", "description", "priority", "due_at"] {
                     if let Some(v) = text(node, ctx, key) {
@@ -181,28 +230,43 @@ impl NodeHandler for ProjectHubNode {
                 if patch.is_empty() {
                     return Err(format!("{kind}: nothing to update"));
                 }
-                client.patch(&format!("tasks/{id}"), Value::Object(patch)).await?
+                client
+                    .patch(&format!("tasks/{id}"), Value::Object(patch))
+                    .await?
             }
             COMMAND => {
                 let id = project_id(&client, node, ctx, kind).await?;
-                let command = text(node, ctx, "command").ok_or(format!("{kind}: `command` is required"))?;
+                let command =
+                    text(node, ctx, "command").ok_or(format!("{kind}: `command` is required"))?;
                 // Accept a command name ("test", "Build") as well as the exact command line.
-                let detected = client.get(&format!("projects/{id}/commands")).await.unwrap_or_default();
+                let detected = client
+                    .get(&format!("projects/{id}/commands"))
+                    .await
+                    .unwrap_or_default();
                 let wanted = command.trim().to_lowercase();
                 let command = detected["commands"]
                     .as_array()
                     .into_iter()
                     .flatten()
                     .find(|c| {
-                        c["command"].as_str().is_some_and(|x| x.to_lowercase() == wanted)
-                            || c["name"].as_str().is_some_and(|x| x.to_lowercase() == wanted)
+                        c["command"]
+                            .as_str()
+                            .is_some_and(|x| x.to_lowercase() == wanted)
+                            || c["name"]
+                                .as_str()
+                                .is_some_and(|x| x.to_lowercase() == wanted)
                     })
                     .or_else(|| {
-                        detected["commands"].as_array().into_iter().flatten().find(|c| {
-                            c["command"].as_str().is_some_and(|x| {
-                                x.to_lowercase().split_whitespace().last() == Some(wanted.as_str())
+                        detected["commands"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .find(|c| {
+                                c["command"].as_str().is_some_and(|x| {
+                                    x.to_lowercase().split_whitespace().last()
+                                        == Some(wanted.as_str())
+                                })
                             })
-                        })
                     })
                     .and_then(|c| c["command"].as_str())
                     .map(str::to_string)
@@ -218,23 +282,45 @@ impl NodeHandler for ProjectHubNode {
                         "{kind}: `{}` exited with {} — {}",
                         result["command"].as_str().unwrap_or(""),
                         result["exit_code"],
-                        result["stderr"].as_str().unwrap_or("").chars().rev().take(400).collect::<String>().chars().rev().collect::<String>()
+                        result["stderr"]
+                            .as_str()
+                            .unwrap_or("")
+                            .chars()
+                            .rev()
+                            .take(400)
+                            .collect::<String>()
+                            .chars()
+                            .rev()
+                            .collect::<String>()
                     ));
                 }
                 result
             }
             GITHUB => match text(node, ctx, "action").as_deref().unwrap_or("sync") {
                 "create_issue" => {
-                    let id = text(node, ctx, "task_id").ok_or(format!("{kind}: `task_id` is required"))?;
+                    let id = text(node, ctx, "task_id")
+                        .ok_or(format!("{kind}: `task_id` is required"))?;
                     let labels: Vec<String> = text(node, ctx, "labels")
-                        .map(|l| l.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+                        .map(|l| {
+                            l.split(',')
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty())
+                                .collect()
+                        })
                         .unwrap_or_default();
-                    client.post(&format!("tasks/{id}/github-issue"), json!({ "labels": labels })).await?
+                    client
+                        .post(
+                            &format!("tasks/{id}/github-issue"),
+                            json!({ "labels": labels }),
+                        )
+                        .await?
                 }
                 "issues" => {
                     let id = project_id(&client, node, ctx, kind).await?;
                     let state = text(node, ctx, "state").unwrap_or_else(|| "open".into());
-                    let issues = client.get(&format!("projects/{id}/issues?state={state}")).await?;
+                    let issues = client
+                        .get(&format!("projects/{id}/issues?state={state}"))
+                        .await?;
                     json!({ "count": issues.as_array().map(|a| a.len()).unwrap_or(0), "issues": issues })
                 }
                 _ => client.post("github/issues/sync", json!({})).await?,

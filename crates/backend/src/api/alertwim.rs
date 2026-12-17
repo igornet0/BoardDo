@@ -22,7 +22,10 @@ pub fn router() -> Router<SharedState> {
 }
 
 fn ext() -> Result<std::sync::Arc<alertwim::AlertWim>, (StatusCode, String)> {
-    alertwim::get().ok_or((StatusCode::SERVICE_UNAVAILABLE, "AlertWim extension is not initialised".into()))
+    alertwim::get().ok_or((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "AlertWim extension is not initialised".into(),
+    ))
 }
 
 fn bad(err: String) -> (StatusCode, String) {
@@ -45,7 +48,14 @@ async fn launch() -> ApiResult<Value> {
     let _ = alertwim::send(
         &ep.url,
         &ep.token,
-        &AlertMessage { level: "info".into(), message: String::new(), title: None, show: true, focus: true, ..Default::default() },
+        &AlertMessage {
+            level: "info".into(),
+            message: String::new(),
+            title: None,
+            show: true,
+            focus: true,
+            ..Default::default()
+        },
     )
     .await;
     Ok(Json(ext.status().await))
@@ -77,5 +87,7 @@ async fn test(body: Option<Json<TestBody>>) -> ApiResult<Value> {
     )
     .await
     .map_err(bad)?;
-    Ok(Json(json!({ "delivered": true, "response": resp, "status": ext.status().await })))
+    Ok(Json(
+        json!({ "delivered": true, "response": resp, "status": ext.status().await }),
+    ))
 }

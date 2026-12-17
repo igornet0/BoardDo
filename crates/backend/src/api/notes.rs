@@ -23,7 +23,10 @@ const AUTHORS: &[&str] = &["user", "agent"];
 pub fn router() -> Router<SharedState> {
     Router::new()
         .route("/notes/topics", get(list).post(create))
-        .route("/notes/topics/{id}", get(get_one).put(rename).delete(remove))
+        .route(
+            "/notes/topics/{id}",
+            get(get_one).put(rename).delete(remove),
+        )
         .route("/notes/topics/{id}/blocks", post(add_block))
         .route("/notes/blocks/{id}", put(update_block).delete(remove_block))
 }
@@ -61,9 +64,9 @@ fn check_content(kind: &str, c: &serde_json::Value) -> Result<(), ApiError> {
         "task" => c.get("title").is_some_and(|v| v.is_string()),
         "table" => {
             c.get("columns").is_some_and(|v| v.is_array())
-                && c.get("rows").and_then(|v| v.as_array()).is_some_and(|rows| {
-                    rows.iter().all(|r| r.is_array())
-                })
+                && c.get("rows")
+                    .and_then(|v| v.as_array())
+                    .is_some_and(|rows| rows.iter().all(|r| r.is_array()))
         }
         _ => return Err(bad(format!("kind must be one of {KINDS:?}"))),
     };
@@ -136,7 +139,11 @@ async fn load_full(state: &SharedState, id: Uuid) -> Result<TopicWithBlocks, Api
     Ok(TopicWithBlocks { topic, blocks })
 }
 
-async fn insert_block(state: &SharedState, topic_id: Uuid, nb: NewBlock) -> Result<NoteBlock, ApiError> {
+async fn insert_block(
+    state: &SharedState,
+    topic_id: Uuid,
+    nb: NewBlock,
+) -> Result<NoteBlock, ApiError> {
     check_content(&nb.kind, &nb.content)?;
     check_status(&nb.status)?;
     let status = match nb.kind.as_str() {
@@ -186,15 +193,25 @@ async fn create(
         updated_at: now,
         block_count: 0,
     };
-    state.storage.save_note_topic(&topic).await.map_err(internal)?;
+    state
+        .storage
+        .save_note_topic(&topic)
+        .await
+        .map_err(internal)?;
     for mut nb in req.blocks {
         nb.author = Some(nb.author.unwrap_or_else(|| author.clone()));
         insert_block(&state, topic.id, nb).await?;
     }
-    Ok((StatusCode::CREATED, Json(load_full(&state, topic.id).await?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(load_full(&state, topic.id).await?),
+    ))
 }
 
-async fn get_one(State(state): State<SharedState>, Path(id): Path<Uuid>) -> ApiResult<TopicWithBlocks> {
+async fn get_one(
+    State(state): State<SharedState>,
+    Path(id): Path<Uuid>,
+) -> ApiResult<TopicWithBlocks> {
     load_full(&state, id).await.map(Json)
 }
 
@@ -210,12 +227,24 @@ async fn rename(
     let mut full = load_full(&state, id).await?;
     full.topic.title = title.to_string();
     full.topic.updated_at = Utc::now();
-    state.storage.save_note_topic(&full.topic).await.map_err(internal)?;
+    state
+        .storage
+        .save_note_topic(&full.topic)
+        .await
+        .map_err(internal)?;
     Ok(Json(full))
 }
 
-async fn remove(State(state): State<SharedState>, Path(id): Path<Uuid>) -> Result<StatusCode, ApiError> {
-    match state.storage.delete_note_topic(id).await.map_err(internal)? {
+async fn remove(
+    State(state): State<SharedState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    match state
+        .storage
+        .delete_note_topic(id)
+        .await
+        .map_err(internal)?
+    {
         true => Ok(StatusCode::NO_CONTENT),
         false => Err((StatusCode::NOT_FOUND, "topic not found".into())),
     }
@@ -261,8 +290,16 @@ async fn update_block(
     Ok(Json(b))
 }
 
-async fn remove_block(State(state): State<SharedState>, Path(id): Path<Uuid>) -> Result<StatusCode, ApiError> {
-    match state.storage.delete_note_block(id).await.map_err(internal)? {
+async fn remove_block(
+    State(state): State<SharedState>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    match state
+        .storage
+        .delete_note_block(id)
+        .await
+        .map_err(internal)?
+    {
         true => Ok(StatusCode::NO_CONTENT),
         false => Err((StatusCode::NOT_FOUND, "block not found".into())),
     }

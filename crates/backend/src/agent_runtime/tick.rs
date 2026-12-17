@@ -1,11 +1,11 @@
 //! One Observe → Think → Plan → Act → Evaluate tick.
 
+use boarddo_shared::v2::ApprovalDecision;
 use boarddo_shared::v2::{
-    AgentApproval, AgentAuditEntry, Experiment, ExperimentDecision, GoalRun, GoalRunStatus,
-    ESCALATION_CAPABILITY, ESCALATION_TOOL, GoalRuntimeEvent, GoalSpec, PlannedToolCall,
+    AgentApproval, AgentAuditEntry, ESCALATION_CAPABILITY, ESCALATION_TOOL, Experiment,
+    ExperimentDecision, GoalRun, GoalRunStatus, GoalRuntimeEvent, GoalSpec, PlannedToolCall,
     ReplanDecision, TickOutcome, parse_needs_approval, tool_counts_as_action,
 };
-use boarddo_shared::v2::ApprovalDecision;
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -299,7 +299,10 @@ pub async fn run_tick(state: &SharedState, spec: GoalSpec, mut run: GoalRun) -> 
             current: run.current,
             all_experiments_rejected: !exps.is_empty()
                 && exps.iter().all(|e| {
-                    matches!(e.decision, ExperimentDecision::Pivot | ExperimentDecision::Stop)
+                    matches!(
+                        e.decision,
+                        ExperimentDecision::Pivot | ExperimentDecision::Stop
+                    )
                 }),
         };
         let decision = run.replan.evaluate(&spec.policy.replan, &outcome);
@@ -322,7 +325,12 @@ pub async fn run_tick(state: &SharedState, spec: GoalSpec, mut run: GoalRun) -> 
         state,
         run.id,
         "evaluate",
-        Some(&format!("{:.0}/{:.0} {}", run.current, spec.target, run.status.as_str())),
+        Some(&format!(
+            "{:.0}/{:.0} {}",
+            run.current,
+            spec.target,
+            run.status.as_str()
+        )),
         None,
     )
     .await?;
@@ -533,10 +541,7 @@ async fn observe_executions(state: &SharedState, run: &GoalRun) -> anyhow::Resul
     }
     let mut lines = Vec::new();
     for wf_id in ids {
-        let execs = state
-            .storage
-            .list_executions_for_workflow(wf_id, 3)
-            .await?;
+        let execs = state.storage.list_executions_for_workflow(wf_id, 3).await?;
         if execs.is_empty() {
             lines.push(format!("workflow {wf_id}: no executions yet"));
             continue;

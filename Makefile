@@ -133,6 +133,10 @@ test: ## cargo test --workspace
 test-telegram: ## Тесты Telegram vertical slice
 	$(CARGO) test -p boarddo-telegram
 
+.PHONY: test-smoke
+test-smoke: ## HTTP integration smoke (test/run_smoke.sh)
+	./test/run_smoke.sh
+
 .PHONY: lint
 lint: ## clippy + oxlint
 	$(CARGO) clippy --workspace --all-targets

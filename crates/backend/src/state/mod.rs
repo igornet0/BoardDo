@@ -46,8 +46,7 @@ impl AppState {
         let (goal_events, _) = broadcast::channel(EVENT_CAPACITY);
         let gateway: Arc<dyn boarddo_telegram::TelegramUserGateway> = telegram.clone();
         let node_state = Arc::new(SqliteNodeStateStore::new(storage.clone()));
-        let custom_tools: Arc<dyn CustomToolGateway> =
-            Arc::new(ToolService::new(storage.clone()));
+        let custom_tools: Arc<dyn CustomToolGateway> = Arc::new(ToolService::new(storage.clone()));
         let media = MediaStore::new(&data_dir);
         let engine = Engine::with_connections(connections.clone())
             .with_telegram_user(gateway)

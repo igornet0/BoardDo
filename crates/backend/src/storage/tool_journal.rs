@@ -163,24 +163,28 @@ impl Storage {
         Ok(())
     }
 
-    pub async fn tool_journal_list(&self, run_id: Option<Uuid>) -> anyhow::Result<Vec<JournalEntry>> {
+    pub async fn tool_journal_list(
+        &self,
+        run_id: Option<Uuid>,
+    ) -> anyhow::Result<Vec<JournalEntry>> {
         const COLS: &str = "idempotency_key, run_id, type_id, status, result, error, retry_safe, \
                             attempts, started_at, finished_at FROM tool_call_journal";
-        let rows = match run_id {
-            Some(id) => {
-                sqlx::query_as(&format!("SELECT {COLS} WHERE run_id = ? ORDER BY started_at DESC"))
+        let rows =
+            match run_id {
+                Some(id) => {
+                    sqlx::query_as(&format!(
+                        "SELECT {COLS} WHERE run_id = ? ORDER BY started_at DESC"
+                    ))
                     .bind(id.to_string())
                     .fetch_all(self.pool())
                     .await?
-            }
-            None => {
-                sqlx::query_as(&format!(
+                }
+                None => sqlx::query_as(&format!(
                     "SELECT {COLS} WHERE status != 'succeeded' ORDER BY started_at DESC LIMIT 500"
                 ))
                 .fetch_all(self.pool())
-                .await?
-            }
-        };
+                .await?,
+            };
         Ok(rows)
     }
 
@@ -193,9 +197,12 @@ impl Storage {
         resolution: &JournalResolution,
     ) -> anyhow::Result<bool> {
         let (status, result, error, retry_safe) = match resolution {
-            JournalResolution::TookEffect { result } => {
-                ("succeeded", Some(serde_json::to_string(result)?), None, false)
-            }
+            JournalResolution::TookEffect { result } => (
+                "succeeded",
+                Some(serde_json::to_string(result)?),
+                None,
+                false,
+            ),
             JournalResolution::NoEffect { note } => (
                 "failed",
                 None,
@@ -262,31 +269,62 @@ mod tests {
     async fn stale_call_becomes_uncertain_then_operator_settles_it() {
         let s = storage().await;
         let run = Uuid::now_v7();
-        assert_eq!(s.tool_journal_claim("k1", run, "telegram.send_message").await.unwrap(), JournalClaim::Fresh);
-        assert_eq!(s.tool_journal_claim("k2", run, "telegram.send_message").await.unwrap(), JournalClaim::Fresh);
+        assert_eq!(
+            s.tool_journal_claim("k1", run, "telegram.send_message")
+                .await
+                .unwrap(),
+            JournalClaim::Fresh
+        );
+        assert_eq!(
+            s.tool_journal_claim("k2", run, "telegram.send_message")
+                .await
+                .unwrap(),
+            JournalClaim::Fresh
+        );
 
         // Not old enough yet.
-        assert_eq!(s.tool_journal_expire_stale(Utc::now() - chrono::Duration::hours(1)).await.unwrap(), 0);
-        assert_eq!(s.tool_journal_expire_stale(Utc::now() + chrono::Duration::seconds(1)).await.unwrap(), 2);
+        assert_eq!(
+            s.tool_journal_expire_stale(Utc::now() - chrono::Duration::hours(1))
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            s.tool_journal_expire_stale(Utc::now() + chrono::Duration::seconds(1))
+                .await
+                .unwrap(),
+            2
+        );
         assert!(matches!(
             s.tool_journal_claim("k1", run, "telegram.send_message").await.unwrap(),
             JournalClaim::FailedUncertain(e) if e.contains("outcome unknown")
         ));
 
         // k1 was delivered: repeats reuse the recorded result.
-        let took = JournalResolution::TookEffect { result: json!({"message_id": 5}) };
+        let took = JournalResolution::TookEffect {
+            result: json!({"message_id": 5}),
+        };
         assert!(s.tool_journal_resolve("k1", &took).await.unwrap());
         assert_eq!(
-            s.tool_journal_claim("k1", run, "telegram.send_message").await.unwrap(),
+            s.tool_journal_claim("k1", run, "telegram.send_message")
+                .await
+                .unwrap(),
             JournalClaim::Done(json!({"message_id": 5}))
         );
         // A succeeded row can not be overwritten.
-        let none = JournalResolution::NoEffect { note: "checked chat".into() };
+        let none = JournalResolution::NoEffect {
+            note: "checked chat".into(),
+        };
         assert!(!s.tool_journal_resolve("k1", &none).await.unwrap());
 
         // k2 never went out: the next call may execute.
         assert!(s.tool_journal_resolve("k2", &none).await.unwrap());
-        assert_eq!(s.tool_journal_claim("k2", run, "telegram.send_message").await.unwrap(), JournalClaim::Reclaimed);
+        assert_eq!(
+            s.tool_journal_claim("k2", run, "telegram.send_message")
+                .await
+                .unwrap(),
+            JournalClaim::Reclaimed
+        );
 
         let listed = s.tool_journal_list(Some(run)).await.unwrap();
         assert_eq!(listed.len(), 2);

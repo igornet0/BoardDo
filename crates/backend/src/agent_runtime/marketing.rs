@@ -3,8 +3,8 @@
 use boarddo_shared::v2::{
     ContentDraftStatus, ConversationIntent, ConversationMessage, Experiment, ExperimentDecision,
     ExperimentUpdate, GoalRun, GoalSpec, Lead, LeadStage, Learning, MarketingConversation,
-    MarketingStage, PlannedToolCall, StrategyDelta, TickPlan,
-    classify_intent, default_marketing_strategy, market_from_constraints, product_from_constraints,
+    MarketingStage, PlannedToolCall, StrategyDelta, TickPlan, classify_intent,
+    default_marketing_strategy, market_from_constraints, product_from_constraints,
     product_url_from_constraints, score_lead_signals, stage_from_score,
 };
 use chrono::Utc;
@@ -240,8 +240,7 @@ pub async fn marketing_plan(
                 plan.think =
                     "Waiting for user approval of Telegram publishes (autonomy level 2).".into();
             } else if !draft_pending.is_empty() {
-                plan.think =
-                    "Prepare drafts and request approval before Telegram publish.".into();
+                plan.think = "Prepare drafts and request approval before Telegram publish.".into();
                 for d in draft_pending.into_iter().take(3) {
                     if d.status == ContentDraftStatus::Draft {
                         plan.tool_calls.push(PlannedToolCall {
@@ -401,8 +400,7 @@ pub async fn marketing_plan(
                 let posts = drafts
                     .iter()
                     .filter(|d| {
-                        d.experiment_id == Some(exp.id)
-                            && d.status == ContentDraftStatus::Published
+                        d.experiment_id == Some(exp.id) && d.status == ContentDraftStatus::Published
                     })
                     .count() as u64;
                 let qualified = leads
@@ -428,7 +426,12 @@ pub async fn marketing_plan(
                 } else {
                     ExperimentDecision::Pending
                 };
-                scored.push((exp.id, leads_n + qualified * 2, posts, exp.hypothesis.clone()));
+                scored.push((
+                    exp.id,
+                    leads_n + qualified * 2,
+                    posts,
+                    exp.hypothesis.clone(),
+                ));
                 plan.experiment_updates.push(ExperimentUpdate {
                     id: Some(exp.id),
                     number: Some(exp.number),
@@ -627,7 +630,10 @@ fn learn_from(experiments: &[Experiment], leads: &[Lead]) -> (Option<Uuid>, Stri
             .filter(|l| {
                 !l.simulated
                     && l.experiment_id == Some(exp.id)
-                    && matches!(l.stage, LeadStage::Qualified | LeadStage::Interested | LeadStage::Converted)
+                    && matches!(
+                        l.stage,
+                        LeadStage::Qualified | LeadStage::Interested | LeadStage::Converted
+                    )
             })
             .count() as u64;
         let from_metrics = exp
@@ -694,11 +700,7 @@ pub async fn process_inbound(
     let stage = stage_from_score(score, intent);
     let now = Utc::now();
 
-    let mut lead = if let Some(existing) = state
-        .storage
-        .find_lead_by_chat(run.id, chat_id)
-        .await?
-    {
+    let mut lead = if let Some(existing) = state.storage.find_lead_by_chat(run.id, chat_id).await? {
         let mut existing = existing;
         existing.score = score;
         existing.score_reasons = reasons.clone();
@@ -814,4 +816,3 @@ pub async fn process_inbound(
 
     Ok((lead, conv))
 }
-

@@ -157,7 +157,10 @@ struct Eligible<'a> {
 /// Picks the cheapest available model meeting the task's tier and all
 /// capabilities within budget; degrades to the strongest affordable one when
 /// none meets the tier. Unknown price under a budget is refused.
-pub fn route(req: &RouteRequest, candidates: &[RouteCandidate]) -> Result<RouteDecision, RouteError> {
+pub fn route(
+    req: &RouteRequest,
+    candidates: &[RouteCandidate],
+) -> Result<RouteDecision, RouteError> {
     let mut rejected = Vec::new();
     let mut eligible: Vec<Eligible> = Vec::new();
     let reject = |rejected: &mut Vec<Rejection>, c: &RouteCandidate, reason: String| {
@@ -174,12 +177,20 @@ pub fn route(req: &RouteRequest, candidates: &[RouteCandidate]) -> Result<RouteD
         if req.connection_id.is_some_and(|id| id != c.connection_id) {
             continue;
         }
-        if req.exclude.iter().any(|(id, m)| *id == c.connection_id && *m == c.model) {
+        if req
+            .exclude
+            .iter()
+            .any(|(id, m)| *id == c.connection_id && *m == c.model)
+        {
             reject(&mut rejected, c, "already tried in this call".into());
             continue;
         }
         if !c.available {
-            reject(&mut rejected, c, "temporarily unavailable after failures".into());
+            reject(
+                &mut rejected,
+                c,
+                "temporarily unavailable after failures".into(),
+            );
             continue;
         }
         let missing: Vec<&str> = req
@@ -189,7 +200,11 @@ pub fn route(req: &RouteRequest, candidates: &[RouteCandidate]) -> Result<RouteD
             .filter(|cap| !c.capabilities.supports(cap))
             .collect();
         if !missing.is_empty() {
-            reject(&mut rejected, c, format!("missing capability {}", missing.join(", ")));
+            reject(
+                &mut rejected,
+                c,
+                format!("missing capability {}", missing.join(", ")),
+            );
             continue;
         }
         let cost = if c.local {
@@ -200,7 +215,11 @@ pub fn route(req: &RouteRequest, candidates: &[RouteCandidate]) -> Result<RouteD
         if let Some(remaining) = req.budget_remaining_usd {
             match cost {
                 None => {
-                    reject(&mut rejected, c, "price unknown while a budget applies".into());
+                    reject(
+                        &mut rejected,
+                        c,
+                        "price unknown while a budget applies".into(),
+                    );
                     continue;
                 }
                 Some(cost) if !(remaining.is_finite() && cost <= remaining) => {
@@ -221,7 +240,8 @@ pub fn route(req: &RouteRequest, candidates: &[RouteCandidate]) -> Result<RouteD
 
     if eligible.is_empty() {
         let message = if candidates.is_empty() {
-            "no AI model available — add an OpenAI-compatible or Claude provider in Settings → AI".to_string()
+            "no AI model available — add an OpenAI-compatible or Claude provider in Settings → AI"
+                .to_string()
         } else {
             format!("no AI model fits task `{:?}`", req.task)
         };
@@ -237,7 +257,13 @@ pub fn route(req: &RouteRequest, candidates: &[RouteCandidate]) -> Result<RouteD
         fit_b
             .cmp(&fit_a)
             // Degraded: strongest first. Fitting: cheapest first.
-            .then_with(|| if degraded { b.tier.cmp(&a.tier) } else { std::cmp::Ordering::Equal })
+            .then_with(|| {
+                if degraded {
+                    b.tier.cmp(&a.tier)
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
             .then_with(|| {
                 let ca = a.cost.unwrap_or(f64::INFINITY);
                 let cb = b.cost.unwrap_or(f64::INFINITY);
@@ -261,8 +287,14 @@ pub fn route(req: &RouteRequest, candidates: &[RouteCandidate]) -> Result<RouteD
         best.c.model,
         best.tier,
         if best.c.local { ", local" } else { "" },
-        best.cost.map(|c| format!("${c:.4}")).unwrap_or_else(|| "unpriced".into()),
-        if degraded { "; no model meets the task tier, strongest affordable taken" } else { "" }
+        best.cost
+            .map(|c| format!("${c:.4}"))
+            .unwrap_or_else(|| "unpriced".into()),
+        if degraded {
+            "; no model meets the task tier, strongest affordable taken"
+        } else {
+            ""
+        }
     );
     Ok(RouteDecision {
         choice: to_choice(best),
@@ -281,8 +313,20 @@ pub fn is_retryable_on_other_model(error: &str) -> bool {
         return false;
     }
     [
-        "timeout", "timed out", "429", "rate limit", "overloaded", "500", "502", "503", "504",
-        "connection", "unavailable", "model_not_found", "does not exist", "not found",
+        "timeout",
+        "timed out",
+        "429",
+        "rate limit",
+        "overloaded",
+        "500",
+        "502",
+        "503",
+        "504",
+        "connection",
+        "unavailable",
+        "model_not_found",
+        "does not exist",
+        "not found",
     ]
     .iter()
     .any(|k| e.contains(k))
@@ -355,7 +399,11 @@ mod tests {
         let d = route(&r, &pool()).unwrap();
         assert!(d.degraded);
         assert_eq!(d.choice.model, "claude-haiku-4-5", "strongest affordable");
-        assert!(d.fallbacks.iter().all(|f| f.worst_cost_usd.unwrap() <= 0.01));
+        assert!(
+            d.fallbacks
+                .iter()
+                .all(|f| f.worst_cost_usd.unwrap() <= 0.01)
+        );
     }
 
     #[test]
@@ -364,7 +412,10 @@ mod tests {
         r.budget_remaining_usd = Some(0.0001);
         let err = route(&r, &pool()).unwrap_err();
         assert_eq!(err.rejected.len(), 4);
-        assert!(err.to_string().contains("exceeds remaining budget"), "{err}");
+        assert!(
+            err.to_string().contains("exceeds remaining budget"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -429,7 +480,10 @@ mod tests {
         ];
         let mut r = req(TaskKind::Generation);
         r.prefer_provider = Some(LlmProvider::Anthropic);
-        assert_eq!(route(&r, &pool).unwrap().choice.connection_id, Uuid::from_u128(1));
+        assert_eq!(
+            route(&r, &pool).unwrap().choice.connection_id,
+            Uuid::from_u128(1)
+        );
     }
 
     #[test]
@@ -442,7 +496,9 @@ mod tests {
     fn retryable_classification() {
         assert!(is_retryable_on_other_model("HTTP 503 Service Unavailable"));
         assert!(is_retryable_on_other_model("request timed out"));
-        assert!(!is_retryable_on_other_model("budget `g` exhausted: call refused"));
+        assert!(!is_retryable_on_other_model(
+            "budget `g` exhausted: call refused"
+        ));
         assert!(!is_retryable_on_other_model("HTTP 400 invalid json"));
     }
 }

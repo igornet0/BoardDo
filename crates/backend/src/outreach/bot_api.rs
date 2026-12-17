@@ -111,7 +111,11 @@ impl BotApi {
             .timeout(Duration::from_secs(40))
             .build()
             .unwrap_or_default();
-        Self { http, base: base.into().trim_end_matches('/').to_string(), token: token.into() }
+        Self {
+            http,
+            base: base.into().trim_end_matches('/').to_string(),
+            token: token.into(),
+        }
     }
 
     /// Builds a client from a `telegram` connection. Token: `credentials.bot_token`
@@ -168,18 +172,25 @@ impl BotApi {
         text: &str,
         reply_to_message_id: Option<i64>,
     ) -> Result<SentMessage, BotApiError> {
-        let chat_id: Value = chat.parse::<i64>().map(Value::from).unwrap_or_else(|_| json!(chat));
+        let chat_id: Value = chat
+            .parse::<i64>()
+            .map(Value::from)
+            .unwrap_or_else(|_| json!(chat));
         let mut body = json!({
             "chat_id": chat_id,
             "text": text,
             "link_preview_options": { "is_disabled": true },
         });
         if let Some(id) = reply_to_message_id {
-            body["reply_parameters"] = json!({ "message_id": id, "allow_sending_without_reply": true });
+            body["reply_parameters"] =
+                json!({ "message_id": id, "allow_sending_without_reply": true });
         }
         let res = self.call("sendMessage", body).await?;
         Ok(SentMessage {
-            message_id: res.get("message_id").and_then(Value::as_i64).unwrap_or_default(),
+            message_id: res
+                .get("message_id")
+                .and_then(Value::as_i64)
+                .unwrap_or_default(),
             chat_id: res
                 .pointer("/chat/id")
                 .and_then(Value::as_i64)
@@ -204,7 +215,9 @@ impl BotApi {
     }
 
     pub async fn delete_webhook(&self) -> Result<(), BotApiError> {
-        self.call("deleteWebhook", json!({ "drop_pending_updates": false })).await.map(|_| ())
+        self.call("deleteWebhook", json!({ "drop_pending_updates": false }))
+            .await
+            .map(|_| ())
     }
 
     /// One Bot API call with bounded retries: 429 waits `retry_after`

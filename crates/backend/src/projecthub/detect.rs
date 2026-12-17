@@ -11,7 +11,11 @@ use tokio::process::Command;
 
 use super::install_root;
 
-pub const BIN_NAME: &str = if cfg!(windows) { "project-hub-server.exe" } else { "project-hub-server" };
+pub const BIN_NAME: &str = if cfg!(windows) {
+    "project-hub-server.exe"
+} else {
+    "project-hub-server"
+};
 const APP_NAME: &str = "Project Hub";
 const APP_ID: &str = "com.projecthub.desktop";
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -119,9 +123,15 @@ pub async fn detect_in(roots: &Roots, db_override: Option<&str>) -> Detection {
     let mut apps = Vec::new();
 
     for dir in &roots.app_dirs {
-        let Some((app, server)) = app_bundle(dir) else { continue };
+        let Some((app, server)) = app_bundle(dir) else {
+            continue;
+        };
         let has_server = server.as_ref().is_some_and(|s| s.is_file());
-        apps.push(DesktopApp { version: app_version(&app), path: app.clone(), has_server });
+        apps.push(DesktopApp {
+            version: app_version(&app),
+            path: app.clone(),
+            has_server,
+        });
         if let Some(server) = server.filter(|s| s.is_file()) {
             found.push(("app".into(), server, Some(app)));
         }
@@ -141,17 +151,29 @@ pub async fn detect_in(roots: &Roots, db_override: Option<&str>) -> Detection {
 
     let mut servers: Vec<ServerCandidate> = Vec::new();
     for (source, binary, app) in found {
-        if servers.iter().any(|c| canonical(&c.binary) == canonical(&binary)) {
+        if servers
+            .iter()
+            .any(|c| canonical(&c.binary) == canonical(&binary))
+        {
             continue;
         }
-        servers.push(ServerCandidate { version: server_version(&binary).await, source, binary, app });
+        servers.push(ServerCandidate {
+            version: server_version(&binary).await,
+            source,
+            binary,
+            app,
+        });
     }
 
     let db = db_override
         .filter(|p| !p.trim().is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| roots.default_db.clone());
-    Detection { servers, apps, database: database(db).await }
+    Detection {
+        servers,
+        apps,
+        database: database(db).await,
+    }
 }
 
 /// `dir` is either an `.app` bundle / install folder itself or a folder holding one.
@@ -168,8 +190,14 @@ fn app_bundle(dir: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
         Some((app.clone(), Some(app.join("Contents/MacOS").join(BIN_NAME))))
     } else {
         // Windows / Linux installs: the server sits next to the app executable.
-        let exe = if cfg!(windows) { "project-hub.exe" } else { "project-hub" };
-        dir.join(exe).is_file().then(|| (dir.to_path_buf(), Some(dir.join(BIN_NAME))))
+        let exe = if cfg!(windows) {
+            "project-hub.exe"
+        } else {
+            "project-hub"
+        };
+        dir.join(exe)
+            .is_file()
+            .then(|| (dir.to_path_buf(), Some(dir.join(BIN_NAME))))
     }
 }
 
@@ -211,7 +239,9 @@ fn bin_dirs() -> Vec<PathBuf> {
 }
 
 fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
 }
 
 fn canonical(p: &Path) -> PathBuf {
@@ -260,12 +290,18 @@ pub fn default_db_path() -> PathBuf {
             .map(PathBuf::from)
             .or_else(|| home().map(|h| h.join(".local/share")))
     };
-    base.unwrap_or_else(|| PathBuf::from(".")).join(APP_ID).join("project-hub.db")
+    base.unwrap_or_else(|| PathBuf::from("."))
+        .join(APP_ID)
+        .join("project-hub.db")
 }
 
 async fn database(path: PathBuf) -> Database {
     let meta = std::fs::metadata(&path).ok();
-    let (projects, tasks) = if meta.is_some() { counts(&path).await } else { (None, None) };
+    let (projects, tasks) = if meta.is_some() {
+        counts(&path).await
+    } else {
+        (None, None)
+    };
     Database {
         exists: meta.is_some(),
         size_bytes: meta.map(|m| m.len()),
@@ -290,8 +326,14 @@ async fn counts(path: &Path) -> (Option<i64>, Option<i64>) {
     };
     let mut conn = opts;
     let count = |table: &'static str| format!("SELECT COUNT(*) FROM {table}");
-    let projects = sqlx::query_scalar::<_, i64>(&count("projects")).fetch_one(&mut conn).await.ok();
-    let tasks = sqlx::query_scalar::<_, i64>(&count("tasks")).fetch_one(&mut conn).await.ok();
+    let projects = sqlx::query_scalar::<_, i64>(&count("projects"))
+        .fetch_one(&mut conn)
+        .await
+        .ok();
+    let tasks = sqlx::query_scalar::<_, i64>(&count("tasks"))
+        .fetch_one(&mut conn)
+        .await
+        .ok();
     let _ = sqlx::Connection::close(conn).await;
     (projects, tasks)
 }

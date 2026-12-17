@@ -108,7 +108,10 @@ where
             Ok(_) => false,
             Err(e) => failure_had_no_effect(classify_failure(e)),
         };
-        if let Err(e) = storage.tool_journal_finish(&key, &outcome, retry_safe).await {
+        if let Err(e) = storage
+            .tool_journal_finish(&key, &outcome, retry_safe)
+            .await
+        {
             // The row stays `started`, so any repeat is refused.
             tracing::error!(%run_id, type_id, error = %e, "failed to record tool call outcome");
         }
@@ -161,10 +164,26 @@ mod tests {
     #[test]
     fn key_ignores_key_order_and_differs_by_input() {
         let run = Uuid::now_v7();
-        let a = idempotency_key(run, "telegram.send_message", &json!({"chat_id": 1, "text": {"a": 1, "b": 2}}));
-        let b = idempotency_key(run, "telegram.send_message", &json!({"text": {"b": 2, "a": 1}, "chat_id": 1}));
-        let c = idempotency_key(run, "telegram.send_message", &json!({"chat_id": 2, "text": {"a": 1, "b": 2}}));
-        let d = idempotency_key(Uuid::now_v7(), "telegram.send_message", &json!({"chat_id": 1, "text": {"a": 1, "b": 2}}));
+        let a = idempotency_key(
+            run,
+            "telegram.send_message",
+            &json!({"chat_id": 1, "text": {"a": 1, "b": 2}}),
+        );
+        let b = idempotency_key(
+            run,
+            "telegram.send_message",
+            &json!({"text": {"b": 2, "a": 1}, "chat_id": 1}),
+        );
+        let c = idempotency_key(
+            run,
+            "telegram.send_message",
+            &json!({"chat_id": 2, "text": {"a": 1, "b": 2}}),
+        );
+        let d = idempotency_key(
+            Uuid::now_v7(),
+            "telegram.send_message",
+            &json!({"chat_id": 1, "text": {"a": 1, "b": 2}}),
+        );
         assert_eq!(a, b);
         assert_ne!(a, c);
         assert_ne!(a, d);
@@ -194,12 +213,25 @@ mod tests {
         let run = Uuid::now_v7();
         let cfg = json!({"chat_id": 1, "text": "hi"});
         let key = idempotency_key(run, "telegram.send_message", &cfg);
-        assert_eq!(s.tool_journal_claim(&key, run, "telegram.send_message").await.unwrap(), JournalClaim::Fresh);
+        assert_eq!(
+            s.tool_journal_claim(&key, run, "telegram.send_message")
+                .await
+                .unwrap(),
+            JournalClaim::Fresh
+        );
         let calls = AtomicU32::new(0);
-        let r = run_guarded(&s, lookup_tool("telegram.send_message"), run, "telegram.send_message", &cfg, fast(), || async {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Ok(json!({"ok": true}))
-        })
+        let r = run_guarded(
+            &s,
+            lookup_tool("telegram.send_message"),
+            run,
+            "telegram.send_message",
+            &cfg,
+            fast(),
+            || async {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok(json!({"ok": true}))
+            },
+        )
         .await;
         assert!(r.unwrap_err().contains("not repeating"));
         assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -214,33 +246,69 @@ mod tests {
 
         // Timeout: the message may have been delivered.
         let cfg = json!({"chat_id": 1, "text": "a"});
-        let r = run_guarded(&s, d, run, "telegram.send_message", &cfg, fast(), || async {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Err("request timed out".to_string())
-        })
+        let r = run_guarded(
+            &s,
+            d,
+            run,
+            "telegram.send_message",
+            &cfg,
+            fast(),
+            || async {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Err("request timed out".to_string())
+            },
+        )
         .await;
         assert!(r.is_err());
-        let r = run_guarded(&s, d, run, "telegram.send_message", &cfg, fast(), || async {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Ok(json!({"ok": true}))
-        })
+        let r = run_guarded(
+            &s,
+            d,
+            run,
+            "telegram.send_message",
+            &cfg,
+            fast(),
+            || async {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok(json!({"ok": true}))
+            },
+        )
         .await;
         assert!(r.unwrap_err().contains("uncertain outcome"));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
 
         // 429: refused upstream, nothing was sent; a later call may go out.
         let cfg = json!({"chat_id": 1, "text": "b"});
-        let r = run_guarded(&s, d, run, "telegram.send_message", &cfg, fast(), || async {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Err("HTTP 429 Too Many Requests".to_string())
-        })
+        let r = run_guarded(
+            &s,
+            d,
+            run,
+            "telegram.send_message",
+            &cfg,
+            fast(),
+            || async {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Err("HTTP 429 Too Many Requests".to_string())
+            },
+        )
         .await;
         assert!(r.is_err());
-        assert_eq!(calls.load(Ordering::SeqCst), 2, "single-execution tool is not retried in-call");
-        let r = run_guarded(&s, d, run, "telegram.send_message", &cfg, fast(), || async {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Ok(json!({"ok": true}))
-        })
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "single-execution tool is not retried in-call"
+        );
+        let r = run_guarded(
+            &s,
+            d,
+            run,
+            "telegram.send_message",
+            &cfg,
+            fast(),
+            || async {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok(json!({"ok": true}))
+            },
+        )
         .await;
         assert_eq!(r, Ok(json!({"ok": true})));
         assert_eq!(calls.load(Ordering::SeqCst), 3);
@@ -281,17 +349,29 @@ mod tests {
         })
         .await;
         assert!(r.is_err());
-        assert_eq!(calls.load(Ordering::SeqCst), 1, "permanent failure is not retried");
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "permanent failure is not retried"
+        );
     }
 
     #[tokio::test]
     async fn non_idempotent_internal_tool_is_not_retried() {
         let s = storage().await;
         let calls = AtomicU32::new(0);
-        let r = run_guarded(&s, lookup_tool("lead.create"), Uuid::now_v7(), "lead.create", &json!({}), fast(), || async {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Err("timed out".to_string())
-        })
+        let r = run_guarded(
+            &s,
+            lookup_tool("lead.create"),
+            Uuid::now_v7(),
+            "lead.create",
+            &json!({}),
+            fast(),
+            || async {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Err("timed out".to_string())
+            },
+        )
         .await;
         assert!(r.is_err());
         assert_eq!(calls.load(Ordering::SeqCst), 1);

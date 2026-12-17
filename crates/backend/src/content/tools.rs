@@ -1,20 +1,18 @@
 //! Content Engine tool execution (registered via ToolGateway).
 
 use boarddo_shared::v2::{
-    AudienceProfile, BrandProfile, ContentBrief, ContentCalendarEntry, ContentChannelId,
-    ContentCritique, ContentExplainability, ContentFormatType, ContentIdea, ContentItem,
-    ContentLifecycle, ContentObjective, ContentPillar, ContentQualityGates, ContentSourceRef,
-    ContentStrategy, ContentVersion, CritiqueIssue, CtaType, FactClaim, ClaimVerification,
-    ContentInsight, GoalRun, GoalSpec, product_from_constraints,
+    AudienceProfile, BrandProfile, ClaimVerification, ContentBrief, ContentCalendarEntry,
+    ContentChannelId, ContentCritique, ContentExplainability, ContentFormatType, ContentIdea,
+    ContentInsight, ContentItem, ContentLifecycle, ContentObjective, ContentPillar,
+    ContentQualityGates, ContentSourceRef, ContentStrategy, ContentVersion, CritiqueIssue, CtaType,
+    FactClaim, GoalRun, GoalSpec, product_from_constraints,
 };
 use chrono::{Duration, Utc};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::connections::ConnectionProvider;
-use crate::integrations::openai::{
-    OpenAiEndpoint, audio_speech, images_generate, videos_generate,
-};
+use crate::integrations::openai::{OpenAiEndpoint, audio_speech, images_generate, videos_generate};
 use crate::state::SharedState;
 use crate::storage::content::default_brand_for_project;
 
@@ -246,11 +244,7 @@ async fn strategy_create(
             ContentObjective::LeadGeneration.as_str().into(),
         ],
         pillars,
-        formats: vec![
-            "telegram_post".into(),
-            "article".into(),
-            "thread".into(),
-        ],
+        formats: vec!["telegram_post".into(), "article".into(), "thread".into()],
         channels: project.channels.clone(),
         frequency: "daily".into(),
         cta_strategy: "reply_interested".into(),
@@ -449,8 +443,8 @@ async fn content_adapt(
     run: &GoalRun,
     config: &Value,
 ) -> Result<Value, String> {
-    let source_id = uuid_field(config, "source_content_id")
-        .or_else(|_| uuid_field(config, "content_id"))?;
+    let source_id =
+        uuid_field(config, "source_content_id").or_else(|_| uuid_field(config, "content_id"))?;
     let source = state
         .storage
         .get_content_item(source_id)
@@ -506,7 +500,10 @@ async fn content_adapt(
         quality_gates: ContentQualityGates::default(),
         scheduled_at: None,
         legacy_draft_id: None,
-        metadata: json!({ "adapted_from": source.id }).as_object().cloned().unwrap_or_default(),
+        metadata: json!({ "adapted_from": source.id })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
         created_at: now,
         updated_at: now,
     };
@@ -558,9 +555,7 @@ async fn content_critique(
             }
         }
     }
-    if !item.body.to_lowercase().contains("interested")
-        && item.cta == Some(CtaType::Reply)
-    {
+    if !item.body.to_lowercase().contains("interested") && item.cta == Some(CtaType::Reply) {
         issues.push(CritiqueIssue {
             code: "weak_cta".into(),
             severity: "low".into(),
@@ -765,7 +760,12 @@ pub async fn sync_draft_to_content_item(
     let product = product_from_constraints(&spec.constraints);
     let project = state
         .storage
-        .ensure_content_project(spec.id, run.id, &format!("{product} Content"), &["telegram".into()])
+        .ensure_content_project(
+            spec.id,
+            run.id,
+            &format!("{product} Content"),
+            &["telegram".into()],
+        )
         .await
         .map_err(|e| e.to_string())?;
     if state
@@ -782,8 +782,7 @@ pub async fn sync_draft_to_content_item(
     } else {
         draft.body.clone()
     };
-    let mut item =
-        boarddo_shared::v2::item_from_legacy_draft(draft, project.id, &title);
+    let mut item = boarddo_shared::v2::item_from_legacy_draft(draft, project.id, &title);
     item.title = title;
     state
         .storage

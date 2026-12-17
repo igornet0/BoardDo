@@ -55,7 +55,14 @@ pub fn python3_path() -> Option<PathBuf> {
 
 /// Static check only: syntax, forbidden constructs for these permissions, `run()` present.
 pub async fn check_source(source: &str, permissions: &ToolPermissions) -> Result<(), String> {
-    let result = invoke(source, Value::Null, permissions, &ToolRuntimeConfig::default(), "check").await;
+    let result = invoke(
+        source,
+        Value::Null,
+        permissions,
+        &ToolRuntimeConfig::default(),
+        "check",
+    )
+    .await;
     if result.success {
         Ok(())
     } else {
@@ -85,7 +92,11 @@ async fn invoke(
 ) -> SandboxResult {
     let started = Instant::now();
     let Some(py) = python3_path() else {
-        return SandboxResult::error(started, "EnvironmentError", "no Python 3 found — install Python or choose an interpreter in Tools");
+        return SandboxResult::error(
+            started,
+            "EnvironmentError",
+            "no Python 3 found — install Python or choose an interpreter in Tools",
+        );
     };
     let dir = match WorkDir::new() {
         Ok(d) => d,
@@ -141,21 +152,29 @@ async fn invoke(
     let mut stderr = child.stderr.take().expect("piped stderr");
     let read_out = async move {
         let mut buf = Vec::new();
-        let _ = (&mut stdout).take(max_out as u64 + 1).read_to_end(&mut buf).await;
+        let _ = (&mut stdout)
+            .take(max_out as u64 + 1)
+            .read_to_end(&mut buf)
+            .await;
         // Keep draining so the child never blocks on a full pipe.
         let _ = tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await;
         buf
     };
     let read_err = async move {
         let mut buf = Vec::new();
-        let _ = (&mut stderr).take(STDERR_LIMIT as u64).read_to_end(&mut buf).await;
+        let _ = (&mut stderr)
+            .take(STDERR_LIMIT as u64)
+            .read_to_end(&mut buf)
+            .await;
         let _ = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await;
         buf
     };
 
     let memory_limit_kb = u64::from(config.memory_mb) * 1024;
     let watchdog = async move {
-        let Some(pid) = pid else { return std::future::pending::<u64>().await };
+        let Some(pid) = pid else {
+            return std::future::pending::<u64>().await;
+        };
         loop {
             tokio::time::sleep(MEMORY_POLL).await;
             if let Some(rss) = rss_kb(pid).await {
@@ -219,16 +238,31 @@ async fn invoke(
             ..SandboxResult::error(
                 started,
                 "OutputError",
-                format!("the result is larger than {} KB", config.max_stdout_kb.max(64)),
+                format!(
+                    "the result is larger than {} KB",
+                    config.max_stdout_kb.max(64)
+                ),
             )
         };
     }
     let stdout = String::from_utf8_lossy(&stdout);
     let Some(line) = stdout.lines().rev().find(|l| !l.trim().is_empty()) else {
         return SandboxResult {
-            traceback: Some(logs.chars().rev().take(4000).collect::<String>().chars().rev().collect()),
+            traceback: Some(
+                logs.chars()
+                    .rev()
+                    .take(4000)
+                    .collect::<String>()
+                    .chars()
+                    .rev()
+                    .collect(),
+            ),
             logs,
-            ..SandboxResult::error(started, "SandboxError", "the tool process ended without a result (crashed or was killed)")
+            ..SandboxResult::error(
+                started,
+                "SandboxError",
+                "the tool process ended without a result (crashed or was killed)",
+            )
         };
     };
     let parsed: Value = match serde_json::from_str(line.trim()) {
@@ -236,12 +270,20 @@ async fn invoke(
         Err(e) => {
             return SandboxResult {
                 logs,
-                ..SandboxResult::error(started, "ParseError", format!("invalid result from the harness: {e}"))
+                ..SandboxResult::error(
+                    started,
+                    "ParseError",
+                    format!("invalid result from the harness: {e}"),
+                )
             };
         }
     };
     let duration_ms = started.elapsed().as_millis() as u64;
-    if parsed.get("success").and_then(Value::as_bool).unwrap_or(false) {
+    if parsed
+        .get("success")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         SandboxResult {
             success: true,
             output: parsed.get("output").cloned(),
@@ -253,7 +295,11 @@ async fn invoke(
         }
     } else {
         let err = parsed.get("error");
-        let text = |k: &str| err.and_then(|e| e.get(k)).and_then(Value::as_str).map(str::to_string);
+        let text = |k: &str| {
+            err.and_then(|e| e.get(k))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        };
         SandboxResult {
             success: false,
             output: None,
@@ -270,7 +316,9 @@ async fn invoke(
 async fn rss_kb(pid: u32) -> Option<u64> {
     #[cfg(target_os = "linux")]
     {
-        let statm = tokio::fs::read_to_string(format!("/proc/{pid}/statm")).await.ok()?;
+        let statm = tokio::fs::read_to_string(format!("/proc/{pid}/statm"))
+            .await
+            .ok()?;
         let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
         return Some(pages * 4);
     }
@@ -293,7 +341,9 @@ async fn rss_kb(pid: u32) -> Option<u64> {
 fn kill(pid: u32) {
     #[cfg(unix)]
     {
-        let _ = std::process::Command::new("kill").args(["-9", &pid.to_string()]).status();
+        let _ = std::process::Command::new("kill")
+            .args(["-9", &pid.to_string()])
+            .status();
     }
     #[cfg(not(unix))]
     {

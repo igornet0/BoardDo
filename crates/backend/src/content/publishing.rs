@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::state::SharedState;
 
-use super::adapters::{adapter_for, PublishContext};
+use super::adapters::{PublishContext, adapter_for};
 
 pub async fn prepare_publication(
     state: &SharedState,

@@ -144,9 +144,11 @@ fn meta(doc: &Html, base: Option<&Url>) -> Map<String, Value> {
             continue;
         };
         let key = key.trim().to_ascii_lowercase();
-        let wanted = ["og:", "twitter:", "article:", "product:", "book:", "music:", "video:"]
-            .iter()
-            .any(|p| key.starts_with(p))
+        let wanted = [
+            "og:", "twitter:", "article:", "product:", "book:", "music:", "video:",
+        ]
+        .iter()
+        .any(|p| key.starts_with(p))
             || matches!(key.as_str(), "description" | "author" | "keywords" | "date");
         let content = collapse(v.attr("content").unwrap_or(""));
         if wanted && !content.is_empty() && !out.contains_key(&key) {
@@ -168,9 +170,10 @@ fn microdata(doc: &Html, base: Option<&Url>) -> Vec<Value> {
         .filter(|el| {
             // Top-level items only; nested ones are reached through their parent.
             el.value().attr("itemprop").is_none()
-                && !el.ancestors().filter_map(ElementRef::wrap).any(|a| {
-                    a.value().attr("itemscope").is_some()
-                })
+                && !el
+                    .ancestors()
+                    .filter_map(ElementRef::wrap)
+                    .any(|a| a.value().attr("itemscope").is_some())
         })
         .take(MAX_MICRODATA)
         .map(|el| microdata_item(el, base))
@@ -491,14 +494,19 @@ mod tests {
 
         assert_eq!(s.embedded_json.len(), 2);
         assert_eq!(s.embedded_json[0]["source"], "script#__NEXT_DATA__");
-        assert_eq!(s.embedded_json[0]["data"]["props"]["pageProps"]["product"]["price"], 999);
+        assert_eq!(
+            s.embedded_json[0]["data"]["props"]["pageProps"]["product"]["price"],
+            999
+        );
         assert_eq!(s.embedded_json[1]["source"], "__INITIAL_STATE__");
         assert_eq!(s.embedded_json[1]["data"]["note"], "a } in string");
     }
 
     #[test]
     fn empty_page_has_no_structure() {
-        assert!(extract_structured("<html><body><p>hi</p></body></html>", "https://a.test/").is_empty());
+        assert!(
+            extract_structured("<html><body><p>hi</p></body></html>", "https://a.test/").is_empty()
+        );
     }
 
     #[test]

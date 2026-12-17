@@ -132,7 +132,11 @@ impl NewExternalSpend {
             goal_id,
             amount: self.amount,
             currency,
-            category: if category.is_empty() { "other".into() } else { category.to_lowercase() },
+            category: if category.is_empty() {
+                "other".into()
+            } else {
+                category.to_lowercase()
+            },
             description: self.description.trim().to_string(),
             occurred_at: self.occurred_at.unwrap_or(now),
             created_at: now,
@@ -563,7 +567,11 @@ pub fn compute_goal_report(f: &GoalAnalyticsFacts) -> GoalAnalyticsReport {
             "external_spend_non_usd",
             format!(
                 "External spend in {} is not converted and is not included in actual_usd.",
-                external_non_usd.iter().map(|c| c.as_str()).collect::<Vec<_>>().join(", ")
+                external_non_usd
+                    .iter()
+                    .map(|c| c.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
         ));
     }
@@ -575,7 +583,9 @@ pub fn compute_goal_report(f: &GoalAnalyticsFacts) -> GoalAnalyticsReport {
         .runs
         .iter()
         .map(|r| r.current)
-        .fold(None, |acc: Option<f64>, v| Some(acc.map_or(v, |a| a.max(v))));
+        .fold(None, |acc: Option<f64>, v| {
+            Some(acc.map_or(v, |a| a.max(v)))
+        });
 
     let achieved = verified_metric(&spec.metric, f, &mut gaps);
     let basis = if achieved.is_some() {
@@ -662,12 +672,18 @@ pub fn compute_goal_report(f: &GoalAnalyticsFacts) -> GoalAnalyticsReport {
         }
     };
     if f.runs.is_empty() {
-        gaps.push(note("no_runs", "The goal has never been started; there is nothing to evaluate."));
+        gaps.push(note(
+            "no_runs",
+            "The goal has never been started; there is nothing to evaluate.",
+        ));
     }
     if f.leads.simulated > 0 {
         gaps.push(note(
             "simulated_leads_excluded",
-            format!("{} simulated lead(s) are excluded from the outcome.", f.leads.simulated),
+            format!(
+                "{} simulated lead(s) are excluded from the outcome.",
+                f.leads.simulated
+            ),
         ));
     }
 
@@ -713,7 +729,10 @@ pub fn compute_goal_report(f: &GoalAnalyticsFacts) -> GoalAnalyticsReport {
     // ---- recommendations ----
     let progressed = achieved.is_some_and(|v| v > 0.0);
     if f.runs.is_empty() {
-        recs.push(note("start_goal", "Start the goal: no run exists, so there is no result to evaluate."));
+        recs.push(note(
+            "start_goal",
+            "Start the goal: no run exists, so there is no result to evaluate.",
+        ));
     }
     if status == OutcomeStatus::Reached {
         recs.push(note(
@@ -800,7 +819,9 @@ pub fn compute_goal_report(f: &GoalAnalyticsFacts) -> GoalAnalyticsReport {
             ));
         }
     }
-    if f.runs.iter().any(|r| r.status == GoalRunStatus::Succeeded) && status != OutcomeStatus::Reached {
+    if f.runs.iter().any(|r| r.status == GoalRunStatus::Succeeded)
+        && status != OutcomeStatus::Reached
+    {
         recs.push(note(
             "run_success_unverified",
             "A run is marked succeeded, but verified data does not confirm the goal.",
@@ -932,9 +953,18 @@ mod tests {
     fn many_tasks_without_clients_is_not_success() {
         let now = Utc::now();
         // Agent claims 12 via its own counter and the run is marked succeeded.
-        let mut f = facts(spec("leads_qualified", 10.0, 5.0), vec![run(GoalRunStatus::Succeeded, 12.0, now)], now);
+        let mut f = facts(
+            spec("leads_qualified", 10.0, 5.0),
+            vec![run(GoalRunStatus::Succeeded, 12.0, now)],
+            now,
+        );
         f.tool_calls.succeeded = 50;
-        f.spend = SpendFacts { calls: 20, failed_calls: 0, priced_usd: 4.5, unpriced_calls: 0 };
+        f.spend = SpendFacts {
+            calls: 20,
+            failed_calls: 0,
+            priced_usd: 4.5,
+            unpriced_calls: 0,
+        };
         let r = compute_goal_report(&f);
         assert_eq!(r.operational.tasks_completed, 50);
         assert_eq!(r.operational.success_rate, Some(1.0));
@@ -965,7 +995,11 @@ mod tests {
     #[test]
     fn unknown_metric_is_not_judged_by_agent_counter() {
         let now = Utc::now();
-        let r = compute_goal_report(&facts(spec("brand_awareness", 10.0, 5.0), vec![run(GoalRunStatus::Running, 50.0, now)], now));
+        let r = compute_goal_report(&facts(
+            spec("brand_awareness", 10.0, 5.0),
+            vec![run(GoalRunStatus::Running, 50.0, now)],
+            now,
+        ));
         assert_eq!(r.outcome.basis, MetricBasis::SelfReported);
         assert_eq!(r.outcome.achieved, None);
         assert_eq!(r.outcome.reported_by_agent, Some(50.0));
@@ -976,12 +1010,32 @@ mod tests {
     #[test]
     fn reached_goal_with_funnel_and_costs() {
         let now = Utc::now();
-        let mut f = facts(spec("leads_qualified", 2.0, 10.0), vec![run(GoalRunStatus::Running, 2.0, now)], now);
-        f.leads = LeadFacts { cold: 6, interested: 2, qualified: 1, converted: 1, lost: 0, simulated: 3 };
+        let mut f = facts(
+            spec("leads_qualified", 2.0, 10.0),
+            vec![run(GoalRunStatus::Running, 2.0, now)],
+            now,
+        );
+        f.leads = LeadFacts {
+            cold: 6,
+            interested: 2,
+            qualified: 1,
+            converted: 1,
+            lost: 0,
+            simulated: 3,
+        };
         f.deals.won = 1;
         f.deals.revenue_by_currency.insert("RUB".into(), 5000.0);
-        f.tool_calls = ToolCallFacts { succeeded: 8, failed: 2, denied: 1 };
-        f.spend = SpendFacts { calls: 10, failed_calls: 0, priced_usd: 2.0, unpriced_calls: 0 };
+        f.tool_calls = ToolCallFacts {
+            succeeded: 8,
+            failed: 2,
+            denied: 1,
+        };
+        f.spend = SpendFacts {
+            calls: 10,
+            failed_calls: 0,
+            priced_usd: 2.0,
+            unpriced_calls: 0,
+        };
         let r = compute_goal_report(&f);
         assert_eq!(r.outcome.status, OutcomeStatus::Reached);
         assert_eq!(r.outcome.achieved, Some(2.0));
@@ -1008,8 +1062,17 @@ mod tests {
     #[test]
     fn unpriced_calls_make_spend_a_lower_bound() {
         let now = Utc::now();
-        let mut f = facts(spec("leads_interested", 10.0, 1.0), vec![run(GoalRunStatus::Running, 0.0, now)], now);
-        f.spend = SpendFacts { calls: 4, failed_calls: 3, priced_usd: 0.1, unpriced_calls: 2 };
+        let mut f = facts(
+            spec("leads_interested", 10.0, 1.0),
+            vec![run(GoalRunStatus::Running, 0.0, now)],
+            now,
+        );
+        f.spend = SpendFacts {
+            calls: 4,
+            failed_calls: 3,
+            priced_usd: 0.1,
+            unpriced_calls: 2,
+        };
         let r = compute_goal_report(&f);
         assert!(r.operational.cost.actual_is_lower_bound);
         assert_eq!(r.operational.cost.planned_estimate_usd, None);
@@ -1051,8 +1114,16 @@ mod tests {
             "baseline": { "cost_per_unit_usd": 25.0, "manual_hours_per_unit": 1.5 }
         });
         let mut f = facts(s, vec![run(GoalRunStatus::Running, 4.0, now)], now);
-        f.leads = LeadFacts { qualified: 4, ..Default::default() };
-        f.spend = SpendFacts { calls: 10, failed_calls: 0, priced_usd: 5.0, unpriced_calls: 0 };
+        f.leads = LeadFacts {
+            qualified: 4,
+            ..Default::default()
+        };
+        f.spend = SpendFacts {
+            calls: 10,
+            failed_calls: 0,
+            priced_usd: 5.0,
+            unpriced_calls: 0,
+        };
         f.external.entries = 2;
         f.external.by_currency.insert("USD".into(), 45.0);
         let r = compute_goal_report(&f);
@@ -1125,10 +1196,22 @@ mod tests {
         assert_eq!(e.description, "ads");
         assert_eq!(e.occurred_at, now);
         for bad in [
-            NewExternalSpend { amount: 0.0, ..ok.clone() },
-            NewExternalSpend { amount: f64::NAN, ..ok.clone() },
-            NewExternalSpend { currency: "dollars".into(), ..ok.clone() },
-            NewExternalSpend { occurred_at: Some(now + Duration::days(1)), ..ok.clone() },
+            NewExternalSpend {
+                amount: 0.0,
+                ..ok.clone()
+            },
+            NewExternalSpend {
+                amount: f64::NAN,
+                ..ok.clone()
+            },
+            NewExternalSpend {
+                currency: "dollars".into(),
+                ..ok.clone()
+            },
+            NewExternalSpend {
+                occurred_at: Some(now + Duration::days(1)),
+                ..ok.clone()
+            },
         ] {
             assert!(bad.into_entry(Uuid::nil(), now).is_err());
         }
@@ -1137,9 +1220,17 @@ mod tests {
     #[test]
     fn failure_reasons_sorted_and_capped() {
         let now = Utc::now();
-        let mut f = facts(spec("leads_interested", 1.0, 1.0), vec![run(GoalRunStatus::Running, 0.0, now)], now);
+        let mut f = facts(
+            spec("leads_interested", 1.0, 1.0),
+            vec![run(GoalRunStatus::Running, 0.0, now)],
+            now,
+        );
         f.failures = (0..15)
-            .map(|i| FailureReason { source: "tool".into(), reason: format!("e{i}"), count: i })
+            .map(|i| FailureReason {
+                source: "tool".into(),
+                reason: format!("e{i}"),
+                count: i,
+            })
             .collect();
         let r = compute_goal_report(&f);
         assert_eq!(r.failure_reasons.len(), 10);

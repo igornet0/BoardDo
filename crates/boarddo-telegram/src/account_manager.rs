@@ -8,15 +8,15 @@ use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
 use tglib::{
-    DeleteMessagesRequest, EditMessageRequest, ForwardMessagesRequest, GetMessagesRequest,
-    ListChatsRequest, ListChatsResponse, MockClientFactory, MockTelegramClient, SendMessageRequest,
-    TelegramChat, TelegramClient, TelegramClientFactory, TelegramClientUpdate, TelegramMessage,
+    ACCOUNT_CONSENT, TelegramAccount, TelegramAccountCreated, TelegramAccountId,
+    TelegramAccountPermissions, TelegramAccountProfile, TelegramAccountStatus, TelegramChatId,
+    TelegramError, TelegramEvent, TelegramMessageId,
 };
 use tglib::{ChatMembersResponse, GetChatMembersRequest, TelegramUser, TelegramUserId};
 use tglib::{
-    TelegramAccount, TelegramAccountCreated, TelegramAccountId, TelegramAccountPermissions,
-    TelegramAccountProfile, TelegramAccountStatus, TelegramChatId, TelegramError, TelegramEvent,
-    TelegramMessageId, ACCOUNT_CONSENT,
+    DeleteMessagesRequest, EditMessageRequest, ForwardMessagesRequest, GetMessagesRequest,
+    ListChatsRequest, ListChatsResponse, MockClientFactory, MockTelegramClient, SendMessageRequest,
+    TelegramChat, TelegramClient, TelegramClientFactory, TelegramClientUpdate, TelegramMessage,
 };
 
 use crate::events::TelegramEventRouter;
@@ -272,7 +272,10 @@ impl TelegramAccountManager {
         id: TelegramAccountId,
         request: GetChatMembersRequest,
     ) -> Result<ChatMembersResponse, TelegramError> {
-        self.require_client(id).await?.get_chat_members(request).await
+        self.require_client(id)
+            .await?
+            .get_chat_members(request)
+            .await
     }
 
     pub async fn get_message(
@@ -333,7 +336,10 @@ impl TelegramAccountManager {
     }
 
     pub async fn check_ready(&self, id: TelegramAccountId) -> Result<(), TelegramError> {
-        let account = self.get_account(id).await?.ok_or(TelegramError::AccountNotFound)?;
+        let account = self
+            .get_account(id)
+            .await?
+            .ok_or(TelegramError::AccountNotFound)?;
         if account.status == TelegramAccountStatus::Ready {
             Ok(())
         } else {
@@ -360,7 +366,10 @@ impl TelegramAccountManager {
         id: TelegramAccountId,
         running: bool,
     ) -> Result<(), TelegramError> {
-        let mut account = self.get_account(id).await?.ok_or(TelegramError::AccountNotFound)?;
+        let mut account = self
+            .get_account(id)
+            .await?
+            .ok_or(TelegramError::AccountNotFound)?;
         account.desired_running = running;
         account.updated_at = Utc::now();
         self.persist(&account).await
@@ -398,7 +407,10 @@ impl TelegramAccountManager {
         if self.live.contains_key(&id) {
             return Ok(());
         }
-        let _ = self.get_account(id).await?.ok_or(TelegramError::AccountNotFound)?;
+        let _ = self
+            .get_account(id)
+            .await?
+            .ok_or(TelegramError::AccountNotFound)?;
         let paths = SessionPaths::for_account(&self.data_dir, id);
         paths
             .ensure()

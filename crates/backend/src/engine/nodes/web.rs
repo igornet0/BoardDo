@@ -13,11 +13,11 @@ use serde_json::{Map, Value, json};
 
 use crate::engine::context::ExecutionContext;
 use crate::engine::registry::{NodeHandler, NodeOutput};
+use crate::integrations::browser::{self, BrowserRenderer, RenderRequest};
+use crate::integrations::challenge_notify;
 use crate::integrations::web::{
     Freshness, WebGateway, looks_like_news_query, parse_published, read_fetched,
 };
-use crate::integrations::browser::{self, BrowserRenderer, RenderRequest};
-use crate::integrations::challenge_notify;
 use crate::integrations::web_reader::{self, PageContent, ReadOptions};
 use crate::integrations::{web_network, web_structured};
 use sha2::{Digest, Sha256};
@@ -378,7 +378,12 @@ impl BrowserExtras {
                 .filter(|s| !s.is_empty())
                 .map(str::to_string)
         };
-        let flag = |key: &str| node.config.get(key).and_then(Value::as_bool).unwrap_or(false);
+        let flag = |key: &str| {
+            node.config
+                .get(key)
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        };
         Self {
             wait_for: text("wait_for"),
             wait_text: text("wait_text"),
@@ -525,9 +530,14 @@ fn looks_like_challenge(html: &str, page: &PageContent) -> bool {
     let visible = format!("{}\n{}", page.title, page.text).to_lowercase();
     !page.truncated
         && page.text.chars().count() < 1_500
-        && ["captcha", "verify you are human", "just a moment...", "проверка браузера"]
-            .iter()
-            .any(|m| visible.contains(m))
+        && [
+            "captcha",
+            "verify you are human",
+            "just a moment...",
+            "проверка браузера",
+        ]
+        .iter()
+        .any(|m| visible.contains(m))
 }
 
 /// Discovered-but-uncaptured API endpoints fetched directly per page.
@@ -722,7 +732,8 @@ impl PageReader {
             let fetched_at = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
             let mut summary = web_network::summarize(network, &final_url, &fetched_at);
             if self.extras.fetch_api {
-                self.refetch_api(&mut summary.api_candidates, &fetched_at).await;
+                self.refetch_api(&mut summary.api_candidates, &fetched_at)
+                    .await;
             }
             value["network"] = summary.network;
             value["api_candidates"] = json!(summary.api_candidates);
@@ -741,7 +752,10 @@ impl PageReader {
             .take(MAX_API_REFETCH)
             .collect();
         let bodies = join_all(pending.iter().map(|&i| {
-            let url = candidates[i]["url"].as_str().unwrap_or_default().to_string();
+            let url = candidates[i]["url"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
             async move {
                 self.web
                     .fetch(
@@ -881,12 +895,7 @@ async fn read_search_hits(
         }
         let batch = &candidates[next..(next + want).min(candidates.len())];
         next += batch.len();
-        let results = join_all(
-            batch
-                .iter()
-                .map(|hit| reader.read(&hit.url, opts, None)),
-        )
-        .await;
+        let results = join_all(batch.iter().map(|hit| reader.read(&hit.url, opts, None))).await;
         for (hit, res) in batch.iter().zip(results) {
             pages.push(match res {
                 Ok(mut page) => {
@@ -924,7 +933,10 @@ struct ContextSource {
 /// `day` for "today"-style questions, `week` for news / "latest", else no window.
 fn auto_freshness(query: &str) -> Option<Freshness> {
     let q = query.to_lowercase();
-    if ["сегодня", "today", "за сутки", "last 24"].iter().any(|k| q.contains(k)) {
+    if ["сегодня", "today", "за сутки", "last 24"]
+        .iter()
+        .any(|k| q.contains(k))
+    {
         Some(Freshness::Day)
     } else if looks_like_news_query(&q) {
         Some(Freshness::Week)
@@ -1123,9 +1135,18 @@ mod tests {
         };
         let badge = "<style>.grecaptcha-badge{visibility:hidden}</style><p>News</p>";
         assert!(!looks_like_challenge(badge, &page("IT news", "News")));
-        assert!(looks_like_challenge("<p>x</p>", &page("Just a moment...", "")));
-        assert!(looks_like_challenge("<p>x</p>", &page("", "Please solve the CAPTCHA")));
-        assert!(looks_like_challenge("<script src=/cdn-cgi/challenge-platform/x>", &page("", "")));
+        assert!(looks_like_challenge(
+            "<p>x</p>",
+            &page("Just a moment...", "")
+        ));
+        assert!(looks_like_challenge(
+            "<p>x</p>",
+            &page("", "Please solve the CAPTCHA")
+        ));
+        assert!(looks_like_challenge(
+            "<script src=/cdn-cgi/challenge-platform/x>",
+            &page("", "")
+        ));
     }
 
     #[test]
@@ -1181,12 +1202,18 @@ mod tests {
         );
         let local = now.with_timezone(&Local).format("%Y-%m-%d").to_string();
         assert!(ctx.starts_with(&format!("Today: {local} (")), "{ctx}");
-        assert!(ctx.contains("\nPeriod: last 7 days (since 2026-09-28)\n\n[1] A"), "{ctx}");
+        assert!(
+            ctx.contains("\nPeriod: last 7 days (since 2026-09-28)\n\n[1] A"),
+            "{ctx}"
+        );
         assert!(
             ctx.contains("URL: https://a\nPublished: 2026-10-04 09:00 UTC (1 day ago)\ntext a"),
             "{ctx}"
         );
-        assert!(ctx.ends_with("[2] B\nURL: https://b\nPublished: unknown"), "{ctx}");
+        assert!(
+            ctx.ends_with("[2] B\nURL: https://b\nPublished: unknown"),
+            "{ctx}"
+        );
 
         let empty = build_context(&[], None, now);
         assert!(empty.ends_with("Period: any time\n\nNo sources found for this period."));
@@ -1194,7 +1221,10 @@ mod tests {
 
     #[test]
     fn auto_freshness_by_query() {
-        assert_eq!(auto_freshness("новости крипты сегодня"), Some(Freshness::Day));
+        assert_eq!(
+            auto_freshness("новости крипты сегодня"),
+            Some(Freshness::Day)
+        );
         assert_eq!(
             auto_freshness("последние важные новости о криптовалюте"),
             Some(Freshness::Week)

@@ -79,7 +79,11 @@ async fn summary(
     if q.since.is_none() {
         q.since = Some(Utc::now() - Duration::days(DEFAULT_SUMMARY_DAYS));
     }
-    let rows = state.storage.list_ledger(&q, None).await.map_err(internal)?;
+    let rows = state
+        .storage
+        .list_ledger(&q, None)
+        .await
+        .map_err(internal)?;
     Ok(Json(compute_ledger_summary(&rows)))
 }
 
@@ -123,7 +127,13 @@ mod tests {
         let api = serve_api(state).await;
         let c = reqwest::Client::new();
 
-        let rows = call(&c, Method::GET, format!("{api}/ledger?limit=2"), json!(null)).await;
+        let rows = call(
+            &c,
+            Method::GET,
+            format!("{api}/ledger?limit=2"),
+            json!(null),
+        )
+        .await;
         assert_eq!(rows.as_array().unwrap().len(), 2);
         let rows = call(
             &c,
@@ -135,7 +145,13 @@ mod tests {
         assert_eq!(rows.as_array().unwrap().len(), 2);
 
         // default window is 30 days: the 60-day-old call is excluded
-        let s = call(&c, Method::GET, format!("{api}/ledger/summary"), json!(null)).await;
+        let s = call(
+            &c,
+            Method::GET,
+            format!("{api}/ledger/summary"),
+            json!(null),
+        )
+        .await;
         assert_eq!(s["totals"]["calls"], 2);
         assert!((s["totals"]["cost_usd"].as_f64().unwrap() - 2.65).abs() < 1e-9);
         assert_eq!(s["by_model"][0]["key"], "gpt-4o");

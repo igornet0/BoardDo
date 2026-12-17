@@ -131,9 +131,11 @@ impl Storage {
         )
         .execute(self.pool())
         .await?;
-        sqlx::query("CREATE INDEX IF NOT EXISTS idx_note_blocks_topic ON note_blocks(topic_id, position)")
-            .execute(self.pool())
-            .await?;
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_note_blocks_topic ON note_blocks(topic_id, position)",
+        )
+        .execute(self.pool())
+        .await?;
         Ok(())
     }
 
@@ -141,17 +143,21 @@ impl Storage {
     /// containing at least one block by that author.
     pub async fn list_note_topics(&self, author: Option<&str>) -> anyhow::Result<Vec<NoteTopic>> {
         let rows: Vec<TopicRow> = match author {
-            Some(a) => sqlx::query_as(&format!(
-                "{TOPIC_SELECT} WHERE t.author = ?1 OR EXISTS
+            Some(a) => {
+                sqlx::query_as(&format!(
+                    "{TOPIC_SELECT} WHERE t.author = ?1 OR EXISTS
                     (SELECT 1 FROM note_blocks b WHERE b.topic_id = t.id AND b.author = ?1)
                  ORDER BY t.updated_at DESC"
-            ))
-            .bind(a)
-            .fetch_all(self.pool())
-            .await?,
-            None => sqlx::query_as(&format!("{TOPIC_SELECT} ORDER BY t.updated_at DESC"))
+                ))
+                .bind(a)
                 .fetch_all(self.pool())
-                .await?,
+                .await?
+            }
+            None => {
+                sqlx::query_as(&format!("{TOPIC_SELECT} ORDER BY t.updated_at DESC"))
+                    .fetch_all(self.pool())
+                    .await?
+            }
         };
         Ok(rows
             .into_iter()
@@ -206,11 +212,12 @@ impl Storage {
     }
 
     pub async fn list_note_blocks(&self, topic_id: Uuid) -> anyhow::Result<Vec<NoteBlock>> {
-        let rows: Vec<BlockRow> =
-            sqlx::query_as(&format!("{BLOCK_SELECT} WHERE topic_id = ? ORDER BY position, created_at"))
-                .bind(topic_id.to_string())
-                .fetch_all(self.pool())
-                .await?;
+        let rows: Vec<BlockRow> = sqlx::query_as(&format!(
+            "{BLOCK_SELECT} WHERE topic_id = ? ORDER BY position, created_at"
+        ))
+        .bind(topic_id.to_string())
+        .fetch_all(self.pool())
+        .await?;
         Ok(rows
             .into_iter()
             .filter_map(|r| match r.into_block() {
@@ -318,11 +325,26 @@ mod tests {
         };
         storage.save_note_block(&b).await.unwrap();
 
-        assert_eq!(storage.list_note_topics(Some("user")).await.unwrap().len(), 1);
-        assert_eq!(storage.list_note_topics(Some("nobody")).await.unwrap().len(), 0);
+        assert_eq!(
+            storage.list_note_topics(Some("user")).await.unwrap().len(),
+            1
+        );
+        assert_eq!(
+            storage
+                .list_note_topics(Some("nobody"))
+                .await
+                .unwrap()
+                .len(),
+            0
+        );
         let got = storage.get_note_topic(t.id).await.unwrap().unwrap();
         assert_eq!(got.block_count, 1);
-        assert_eq!(storage.list_note_blocks(t.id).await.unwrap()[0].status.as_deref(), Some("todo"));
+        assert_eq!(
+            storage.list_note_blocks(t.id).await.unwrap()[0]
+                .status
+                .as_deref(),
+            Some("todo")
+        );
 
         assert!(storage.delete_note_topic(t.id).await.unwrap());
         assert!(storage.list_note_blocks(t.id).await.unwrap().is_empty());

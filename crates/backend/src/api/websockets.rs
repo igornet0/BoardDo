@@ -1,9 +1,9 @@
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::IntoResponse;
-use tglib::TelegramEvent;
 use futures::{SinkExt, StreamExt};
 use serde_json::json;
+use tglib::TelegramEvent;
 use tokio_stream::wrappers::BroadcastStream;
 
 use crate::state::SharedState;
@@ -160,10 +160,8 @@ async fn handle_goals_socket(socket: WebSocket, state: SharedState) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tglib::{
-        TelegramAccountId, TelegramAccountStatus, TelegramAuthorizationChanged,
-    };
     use chrono::Utc;
+    use tglib::{TelegramAccountId, TelegramAccountStatus, TelegramAuthorizationChanged};
 
     #[test]
     fn auth_state_changed_envelope() {

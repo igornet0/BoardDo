@@ -165,7 +165,9 @@ impl BrowserSupervisor {
             .stderr(Stdio::inherit())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|e| WebError::Upstream(format!("browser: cannot start {}: {e}", binary.display())))?;
+            .map_err(|e| {
+                WebError::Upstream(format!("browser: cannot start {}: {e}", binary.display()))
+            })?;
         let pid = child.id();
         let stdin = child.stdin.take();
         let client = HttpBrowserRenderer::new(format!("http://{addr}"), Some(token));
@@ -183,7 +185,9 @@ impl BrowserSupervisor {
             }
             if Instant::now() >= deadline {
                 let _ = child.start_kill();
-                return Err(WebError::Upstream("browser: did not become healthy in time".into()));
+                return Err(WebError::Upstream(
+                    "browser: did not become healthy in time".into(),
+                ));
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
@@ -218,9 +222,14 @@ impl BrowserSupervisor {
                 let Some(sup) = me.upgrade() else {
                     return;
                 };
-                if sup.active.load(Ordering::SeqCst) == 0 && sup.idle_for() >= sup.config.idle_timeout {
+                if sup.active.load(Ordering::SeqCst) == 0
+                    && sup.idle_for() >= sup.config.idle_timeout
+                {
                     if sup.stop("idle").await {
-                        tracing::info!(idle_secs = sup.config.idle_timeout.as_secs(), "browser stopped (idle)");
+                        tracing::info!(
+                            idle_secs = sup.config.idle_timeout.as_secs(),
+                            "browser stopped (idle)"
+                        );
                     }
                 }
             }
@@ -361,7 +370,11 @@ fn default_candidates() -> Vec<PathBuf> {
         .ok()
         .filter(|v| !v.trim().is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::var("HOME").ok().map(|h| PathBuf::from(h).join(".cache/boarddo/rust-browser")));
+        .or_else(|| {
+            std::env::var("HOME")
+                .ok()
+                .map(|h| PathBuf::from(h).join(".cache/boarddo/rust-browser"))
+        });
     if let Some(target) = target {
         out.push(target.join("release/rust-browser"));
         out.push(target.join("debug/rust-browser"));
@@ -447,8 +460,14 @@ mod tests {
     #[test]
     fn defaults_include_make_browser_output() {
         let c = default_candidates();
-        assert!(c.iter().any(|p| p.ends_with(".cache/boarddo/rust-browser/release/rust-browser")));
-        assert!(c.iter().any(|p| p.ends_with("vendor/RustBrowser/target/release/rust-browser")));
+        assert!(
+            c.iter()
+                .any(|p| p.ends_with(".cache/boarddo/rust-browser/release/rust-browser"))
+        );
+        assert!(
+            c.iter()
+                .any(|p| p.ends_with("vendor/RustBrowser/target/release/rust-browser"))
+        );
     }
 
     #[test]

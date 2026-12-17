@@ -15,7 +15,9 @@ pub struct PhClient {
 
 impl std::fmt::Debug for PhClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PhClient").field("base", &self.base).finish()
+        f.debug_struct("PhClient")
+            .field("base", &self.base)
+            .finish()
     }
 }
 
@@ -59,7 +61,12 @@ impl PhClient {
         Ok((status, text))
     }
 
-    pub async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, String> {
+    pub async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, String> {
         let bytes = body.map(|b| serde_json::to_vec(&b).unwrap_or_default());
         let (status, text) = self.raw(method, path, bytes).await?;
         let value: Value = if text.trim().is_empty() {
@@ -111,11 +118,19 @@ impl PhClient {
         let found = self
             .get(&format!("projects?q={}&limit=50", urlencode(project)))
             .await?;
-        let items = found.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+        let items = found
+            .get("items")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         let lower = project.to_lowercase();
         items
             .iter()
-            .find(|p| p["name"].as_str().is_some_and(|n| n.to_lowercase() == lower))
+            .find(|p| {
+                p["name"]
+                    .as_str()
+                    .is_some_and(|n| n.to_lowercase() == lower)
+            })
             .or_else(|| items.first())
             .cloned()
             .ok_or_else(|| format!("projecthub: project `{project}` not found"))
@@ -126,7 +141,9 @@ pub fn urlencode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
             _ => out.push_str(&format!("%{b:02X}")),
         }
     }

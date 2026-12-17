@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use boarddo_shared::v2::{
-    WebError, WebExtractRequest, WebExtractResult, WebFetchRequest, WebFetchResult,
-    WebOpenRequest, WebOpenResult, WebPolicy, WebSearchHit, WebSearchRequest, WebSearchResult,
+    WebError, WebExtractRequest, WebExtractResult, WebFetchRequest, WebFetchResult, WebOpenRequest,
+    WebOpenResult, WebPolicy, WebSearchHit, WebSearchRequest, WebSearchResult,
 };
 use boarddo_shared::{Edge, Node, Position, WorkflowDefinition, type_ids};
 use serde_json::json;
@@ -298,9 +298,15 @@ fn engine_with_pages() -> Engine {
             hit("https://c.test/3", "C"),
         ],
         pages: HashMap::from([
-            ("https://a.test/1".to_string(), page("Page A", "Alpha facts")),
+            (
+                "https://a.test/1".to_string(),
+                page("Page A", "Alpha facts"),
+            ),
             ("https://b.test/2".to_string(), page("Page B", "Beta facts")),
-            ("https://c.test/3".to_string(), page("Page C", "Gamma facts")),
+            (
+                "https://c.test/3".to_string(),
+                page("Page C", "Gamma facts"),
+            ),
         ]),
         ..Default::default()
     };
@@ -338,9 +344,24 @@ async fn search_reads_top_pages_and_backfills_failures() {
     let out = result.context.nodes.get("search").expect("search output");
     // The broken hit fails, so the next hit (B) is read instead; C stays unread.
     assert_eq!(out["pages_read"], 2);
-    assert!(out["results"][0]["content"].as_str().unwrap().contains("Alpha facts"));
-    assert!(out["results"][1]["content_error"].as_str().unwrap().contains("404"));
-    assert!(out["results"][2]["content"].as_str().unwrap().contains("Beta facts"));
+    assert!(
+        out["results"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Alpha facts")
+    );
+    assert!(
+        out["results"][1]["content_error"]
+            .as_str()
+            .unwrap()
+            .contains("404")
+    );
+    assert!(
+        out["results"][2]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Beta facts")
+    );
     assert!(out["results"][3].get("content").is_none());
 
     let context = out["context"].as_str().unwrap();
@@ -416,7 +437,14 @@ async fn open_fails_when_single_page_is_unreachable() {
         edges: vec![edge("e1", "manual", "read", None)],
     };
     let result = engine
-        .execute(Uuid::now_v7(), Uuid::now_v7(), 1, &definition, json!({}), None)
+        .execute(
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            1,
+            &definition,
+            json!({}),
+            None,
+        )
         .await;
     let err = result.error.expect("web.open should fail");
     assert!(err.contains("404"), "{err}");
@@ -434,9 +462,18 @@ async fn search_drops_pages_published_before_window() {
             hit("https://fresh2.test/", "Fresh 2"),
         ],
         pages: HashMap::from([
-            ("https://old.test/".to_string(), page_with_date("Old news", &old)),
-            ("https://fresh.test/".to_string(), page_with_date("Fresh news", &fresh)),
-            ("https://fresh2.test/".to_string(), page_with_date("Fresh news 2", &fresh)),
+            (
+                "https://old.test/".to_string(),
+                page_with_date("Old news", &old),
+            ),
+            (
+                "https://fresh.test/".to_string(),
+                page_with_date("Fresh news", &fresh),
+            ),
+            (
+                "https://fresh2.test/".to_string(),
+                page_with_date("Fresh news 2", &fresh),
+            ),
         ]),
         ..Default::default()
     };
@@ -550,10 +587,14 @@ fn browser_engine() -> (Engine, Arc<FakeBrowser>, std::path::PathBuf) {
         hits: vec![],
         pages: HashMap::from([
             ("https://spa.test/".to_string(), SPA_SHELL.to_string()),
-            ("https://spa.test/api/config".to_string(), "{\"currency\":\"USD\"}".to_string()),
+            (
+                "https://spa.test/api/config".to_string(),
+                "{\"currency\":\"USD\"}".to_string(),
+            ),
             (
                 "https://static.test/".to_string(),
-                "<html><body><h1>Static</h1><p>Plain server-rendered page.</p></body></html>".to_string(),
+                "<html><body><h1>Static</h1><p>Plain server-rendered page.</p></body></html>"
+                    .to_string(),
             ),
         ]),
         ..Default::default()
@@ -582,7 +623,14 @@ async fn run_open(engine: &Engine, config: serde_json::Value) -> crate::engine::
         edges: vec![edge("e1", "manual", "read", None)],
     };
     engine
-        .execute(Uuid::now_v7(), Uuid::now_v7(), 1, &definition, json!({}), None)
+        .execute(
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            1,
+            &definition,
+            json!({}),
+            None,
+        )
         .await
 }
 
@@ -590,18 +638,31 @@ async fn run_open(engine: &Engine, config: serde_json::Value) -> crate::engine::
 async fn auto_render_uses_browser_only_for_js_shells() {
     let (engine, browser, _) = browser_engine();
 
-    let result = run_open(&engine, json!({ "url": "https://spa.test/", "fields": "price: .price" })).await;
+    let result = run_open(
+        &engine,
+        json!({ "url": "https://spa.test/", "fields": "price: .price" }),
+    )
+    .await;
     assert!(result.error.is_none(), "{:?}", result.error);
     let out = result.context.nodes.get("read").unwrap();
     assert_eq!(out["render"], "browser");
-    assert!(out["text"].as_str().unwrap().contains("Rendered by JavaScript"));
+    assert!(
+        out["text"]
+            .as_str()
+            .unwrap()
+            .contains("Rendered by JavaScript")
+    );
     assert_eq!(out["data"]["price"], "99 $");
     assert_eq!(browser.calls.lock().unwrap().len(), 1);
 
     let result = run_open(&engine, json!({ "url": "https://static.test/" })).await;
     let out = result.context.nodes.get("read").unwrap();
     assert_eq!(out["render"], "http");
-    assert_eq!(browser.calls.lock().unwrap().len(), 1, "static page stays on HTTP");
+    assert_eq!(
+        browser.calls.lock().unwrap().len(),
+        1,
+        "static page stays on HTTP"
+    );
 }
 
 #[tokio::test]
@@ -614,10 +675,18 @@ async fn blocked_response_is_retried_once_in_browser() {
     assert_eq!(out["render"], "browser");
     assert_eq!(browser.calls.lock().unwrap().len(), 1);
 
-    let result = run_open(&engine, json!({ "url": "https://forbidden.test/", "render": "http" })).await;
+    let result = run_open(
+        &engine,
+        json!({ "url": "https://forbidden.test/", "render": "http" }),
+    )
+    .await;
     let err = result.error.expect("403 must fail without the browser");
     assert!(err.contains("403"), "{err}");
-    assert_eq!(browser.calls.lock().unwrap().len(), 1, "render=http never uses the browser");
+    assert_eq!(
+        browser.calls.lock().unwrap().len(),
+        1,
+        "render=http never uses the browser"
+    );
 }
 
 #[tokio::test]
@@ -640,7 +709,10 @@ async fn browser_mode_runs_script_and_saves_screenshot() {
     assert_eq!(out["wait_for_found"], true);
     assert_eq!(out["script_result"]["items"], 3);
     let uri = out["screenshot"].as_str().expect("screenshot uri");
-    assert!(uri.starts_with("/api/media/") && uri.ends_with(".png"), "{uri}");
+    assert!(
+        uri.starts_with("/api/media/") && uri.ends_with(".png"),
+        "{uri}"
+    );
     assert!(out.get("screenshot_png_base64").is_none());
     let saved = std::fs::read_dir(&media_dir).unwrap().count();
     assert_eq!(saved, 1);
@@ -654,11 +726,14 @@ async fn browser_mode_runs_script_and_saves_screenshot() {
 #[tokio::test]
 async fn browser_mode_without_browser_explains_setup() {
     let engine = engine_with_pages();
-    let result = run_open(&engine, json!({ "url": "https://a.test/1", "render": "browser" })).await;
+    let result = run_open(
+        &engine,
+        json!({ "url": "https://a.test/1", "render": "browser" }),
+    )
+    .await;
     let err = result.error.expect("must fail without a browser");
     assert!(err.contains("BROWSER_AUTOMATION_URL"), "{err}");
 }
-
 
 const PRODUCT_PAGE: &str = r#"<html><head><title>iPhone 17</title>
   <meta property="og:title" content="iPhone 17">
@@ -669,7 +744,10 @@ fn status_engine() -> Engine {
     let gw = FakePagesGateway {
         pages: HashMap::from([
             ("https://shop.test/p".to_string(), PRODUCT_PAGE.to_string()),
-            ("https://ratelimit-once.test/".to_string(), PRODUCT_PAGE.to_string()),
+            (
+                "https://ratelimit-once.test/".to_string(),
+                PRODUCT_PAGE.to_string(),
+            ),
             (
                 "https://article.test/".to_string(),
                 format!(
@@ -708,17 +786,34 @@ async fn open_returns_structured_data_provenance_and_evidence() {
     assert_eq!(out["provenance"]["method"], "http");
     assert_eq!(out["provenance"]["http_status"], 200);
     let hash = out["provenance"]["content_hash"].as_str().unwrap();
-    assert!(hash.starts_with("sha256:") && hash.len() == 7 + 64, "{hash}");
+    assert!(
+        hash.starts_with("sha256:") && hash.len() == 7 + 64,
+        "{hash}"
+    );
 
     let ev = &out["evidence"]["price"];
     assert_eq!(ev["value"], "999 $");
     assert_eq!(ev["source"]["method"], "http_dom");
     assert_eq!(ev["source"]["selector"], ".price");
     assert_eq!(ev["source"]["content_hash"], hash);
-    assert!(out["evidence"].get("missing").is_none(), "no evidence for absent values");
+    assert!(
+        out["evidence"].get("missing").is_none(),
+        "no evidence for absent values"
+    );
 
-    let off = run_open(&engine, json!({ "url": "https://shop.test/p", "structured": false })).await;
-    assert!(off.context.nodes.get("read").unwrap().get("structured").is_none());
+    let off = run_open(
+        &engine,
+        json!({ "url": "https://shop.test/p", "structured": false }),
+    )
+    .await;
+    assert!(
+        off.context
+            .nodes
+            .get("read")
+            .unwrap()
+            .get("structured")
+            .is_none()
+    );
 }
 
 #[tokio::test]
@@ -732,7 +827,10 @@ async fn access_problems_are_classified() {
     )
     .await;
     assert!(result.error.is_none(), "{:?}", result.error);
-    let pages = result.context.nodes.get("read").unwrap()["pages"].as_array().unwrap().clone();
+    let pages = result.context.nodes.get("read").unwrap()["pages"]
+        .as_array()
+        .unwrap()
+        .clone();
     let by_url = |u: &str| pages.iter().find(|p| p["source_url"] == u).unwrap().clone();
 
     let blocked = by_url("https://forbidden.test/");
@@ -755,7 +853,10 @@ async fn rate_limit_with_short_retry_after_is_retried() {
     let engine = status_engine();
     let result = run_open(&engine, json!({ "url": "https://ratelimit-once.test/" })).await;
     assert!(result.error.is_none(), "{:?}", result.error);
-    assert_eq!(result.context.nodes.get("read").unwrap()["title"], "iPhone 17");
+    assert_eq!(
+        result.context.nodes.get("read").unwrap()["title"],
+        "iPhone 17"
+    );
 }
 
 #[tokio::test]
@@ -773,7 +874,10 @@ async fn network_capture_yields_api_candidates_with_refetch() {
     .await;
     assert!(result.error.is_none(), "{:?}", result.error);
     let out = result.context.nodes.get("read").unwrap();
-    assert_eq!(out["render"], "browser", "network capture needs the browser");
+    assert_eq!(
+        out["render"], "browser",
+        "network capture needs the browser"
+    );
     assert_eq!(out["network"]["fetch_requests"], 2);
 
     let c = out["api_candidates"].as_array().unwrap();
@@ -781,7 +885,10 @@ async fn network_capture_yields_api_candidates_with_refetch() {
     assert_eq!(c[0]["json"]["products"][0]["price"], 99);
     assert_eq!(c[0]["source"]["method"], "network_json");
     assert_eq!(c[1]["url"], "https://spa.test/api/config");
-    assert_eq!(c[1]["json"]["currency"], "USD", "uncaptured GET endpoint was refetched");
+    assert_eq!(
+        c[1]["json"]["currency"], "USD",
+        "uncaptured GET endpoint was refetched"
+    );
     assert_eq!(c[1]["source"]["method"], "api_refetch");
 
     let call = browser.calls.lock().unwrap()[0].clone();
@@ -878,7 +985,14 @@ async fn extract_verifies_llm_claims_against_sources() {
         edges: vec![edge("e1", "manual", "extract", None)],
     };
     let result = engine
-        .execute(Uuid::now_v7(), Uuid::now_v7(), 1, &definition, json!({}), None)
+        .execute(
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            1,
+            &definition,
+            json!({}),
+            None,
+        )
         .await;
     assert!(result.error.is_none(), "{:?}", result.error);
     let out = result.context.nodes.get("extract").unwrap();
@@ -888,7 +1002,10 @@ async fn extract_verifies_llm_claims_against_sources() {
     assert_eq!(out["evidence"]["price"]["verified"], true);
     assert_eq!(out["evidence"]["price"]["source"]["method"], "json_ld");
     assert_eq!(out["evidence"]["name"]["source"]["method"], "meta");
-    assert_eq!(out["evidence"]["availability"]["verified"], false, "quote is not on the page");
+    assert_eq!(
+        out["evidence"]["availability"]["verified"], false,
+        "quote is not on the page"
+    );
     assert_eq!(out["unverified"], json!(["availability"]));
     assert!(
         out["evidence"]["price"]["source"]["content_hash"]
@@ -898,17 +1015,26 @@ async fn extract_verifies_llm_claims_against_sources() {
     );
 
     let prompt = prompts.lock().unwrap()[0].clone();
-    assert!(prompt.contains("Task: Название товара, цена и наличие"), "{prompt}");
-    assert!(prompt.contains("[S1] kind=json_ld url=https://shop.test/p"), "{prompt}");
+    assert!(
+        prompt.contains("Task: Название товара, цена и наличие"),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("[S1] kind=json_ld url=https://shop.test/p"),
+        "{prompt}"
+    );
     assert!(prompt.contains("[S3] kind=http_dom"), "{prompt}");
 }
-
 
 #[tokio::test]
 async fn long_page_mentioning_captcha_is_not_a_challenge() {
     let engine = status_engine();
     // max_chars clips the text; the page itself is long, so this is a normal article.
-    let result = run_open(&engine, json!({ "url": "https://article.test/", "max_chars": 200 })).await;
+    let result = run_open(
+        &engine,
+        json!({ "url": "https://article.test/", "max_chars": 200 }),
+    )
+    .await;
     assert!(result.error.is_none(), "{:?}", result.error);
     assert_eq!(result.context.nodes.get("read").unwrap()["title"], "News");
 }

@@ -651,7 +651,6 @@ pub fn item_from_legacy_draft(
     project_id: Uuid,
     title: &str,
 ) -> ContentItem {
-    let now = Utc::now();
     ContentItem {
         id: draft.id,
         project_id,
@@ -698,14 +697,33 @@ pub fn item_from_legacy_draft(
 pub fn content_capability_for_tool(type_id: &str) -> Option<&'static str> {
     use super::capability::caps;
     match type_id {
-        "idea.generate" | "idea.expand" | "idea.combine" | "idea.validate" | "idea.research"
-        | "strategy.create" | "strategy.update" | "brief.create" | "content.create"
-        | "content.rewrite" | "content.expand" | "content.shorten" | "content.adapt"
-        | "content.translate" | "content.critique" | "content.fact_check"
-        | "content.create_draft" | "content.variant" | "analytics.read" | "analytics.analyze"
-        | "insight.create" | "experiment.create" | "experiment.evaluate" => Some(caps::ARTIFACT_WRITE),
+        "idea.generate"
+        | "idea.expand"
+        | "idea.combine"
+        | "idea.validate"
+        | "idea.research"
+        | "strategy.create"
+        | "strategy.update"
+        | "brief.create"
+        | "content.create"
+        | "content.rewrite"
+        | "content.expand"
+        | "content.shorten"
+        | "content.adapt"
+        | "content.translate"
+        | "content.critique"
+        | "content.fact_check"
+        | "content.create_draft"
+        | "content.variant"
+        | "analytics.read"
+        | "analytics.analyze"
+        | "insight.create"
+        | "experiment.create"
+        | "experiment.evaluate" => Some(caps::ARTIFACT_WRITE),
         "publish.prepare" | "asset.generate" | "asset.attach" => Some(caps::ARTIFACT_WRITE),
-        "publish.send" | "publish.schedule" | "publisher.telegram.send" => Some(caps::TELEGRAM_WRITE),
+        "publish.send" | "publish.schedule" | "publisher.telegram.send" => {
+            Some(caps::TELEGRAM_WRITE)
+        }
         "publisher.telegram.prepare" => Some(caps::ARTIFACT_WRITE),
         _ => None,
     }

@@ -29,7 +29,11 @@ pub struct OutreachError {
 
 impl OutreachError {
     pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self { code: code.into(), message: message.into(), details: None }
+        Self {
+            code: code.into(),
+            message: message.into(),
+            details: None,
+        }
     }
     pub fn not_found(what: &str, id: impl std::fmt::Display) -> Self {
         Self::new("not_found", format!("{what} {id} not found"))
@@ -87,7 +91,9 @@ pub fn require_owner(actor: &str, what: &str) -> R<()> {
     if is_owner(actor) {
         Ok(())
     } else {
-        Err(OutreachError::forbidden(format!("{what} is reserved for the owner")))
+        Err(OutreachError::forbidden(format!(
+            "{what} is reserved for the owner"
+        )))
     }
 }
 
@@ -100,11 +106,19 @@ pub async fn campaign(state: &SharedState, id: Uuid) -> R<OutreachCampaign> {
 }
 
 pub async fn lead(state: &SharedState, id: Uuid) -> R<OutreachLead> {
-    state.storage.get_outreach_lead(id).await?.ok_or_else(|| OutreachError::not_found("lead", id))
+    state
+        .storage
+        .get_outreach_lead(id)
+        .await?
+        .ok_or_else(|| OutreachError::not_found("lead", id))
 }
 
 pub async fn draft(state: &SharedState, id: Uuid) -> R<OutreachDraft> {
-    state.storage.get_outreach_draft(id).await?.ok_or_else(|| OutreachError::not_found("draft", id))
+    state
+        .storage
+        .get_outreach_draft(id)
+        .await?
+        .ok_or_else(|| OutreachError::not_found("draft", id))
 }
 
 pub async fn community(state: &SharedState, id: Uuid) -> R<OutreachCommunity> {
@@ -136,7 +150,11 @@ pub async fn event(
 }
 
 /// Saves the lead and mirrors it into the marketing CRM.
-pub async fn persist(state: &SharedState, campaign: &OutreachCampaign, lead: &mut OutreachLead) -> R<()> {
+pub async fn persist(
+    state: &SharedState,
+    campaign: &OutreachCampaign,
+    lead: &mut OutreachLead,
+) -> R<()> {
     lead.updated_at = Utc::now();
     sync_crm(state, campaign, lead).await;
     state.storage.save_outreach_lead(lead).await?;
@@ -167,7 +185,9 @@ pub async fn lead_by_username(
         .list_outreach_leads(campaign_id, None)
         .await?
         .into_iter()
-        .find(|l| l.username.as_deref().map(normalize_username).as_deref() == Some(wanted.as_str())))
+        .find(|l| {
+            l.username.as_deref().map(normalize_username).as_deref() == Some(wanted.as_str())
+        }))
 }
 
 /// `https://t.me/<handle>/<post id>` (also `t.me/s/…`, `telegram.me`).
@@ -197,7 +217,9 @@ pub fn parse_post_link(raw: &str) -> Result<(String, i64), String> {
     if !valid_username(parts[0]) {
         return Err(format!("`{}` is not a valid public handle", parts[0]));
     }
-    let id: i64 = parts[1].parse().map_err(|_| "post id must be a number".to_string())?;
+    let id: i64 = parts[1]
+        .parse()
+        .map_err(|_| "post id must be a number".to_string())?;
     if id <= 0 {
         return Err("post id must be positive".into());
     }
@@ -205,7 +227,10 @@ pub fn parse_post_link(raw: &str) -> Result<(String, i64), String> {
 }
 
 pub fn webhook_mode(config: &Value) -> bool {
-    config.get("webhook").and_then(Value::as_bool).unwrap_or(false)
+    config
+        .get("webhook")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
 /// Checks a connection is an enabled `telegram` connection.
@@ -222,7 +247,10 @@ pub async fn check_telegram_connection(state: &SharedState, id: Uuid) -> R<()> {
         )));
     }
     if !conn.enabled {
-        return Err(OutreachError::blocked("connection_disabled", format!("connection {id} is disabled")));
+        return Err(OutreachError::blocked(
+            "connection_disabled",
+            format!("connection {id} is disabled"),
+        ));
     }
     Ok(())
 }
@@ -254,7 +282,9 @@ pub async fn bot_for(state: &SharedState, connection_id: Uuid) -> R<(ResolvedCon
 
 fn crm_stage(stage: OutreachStage) -> LeadStage {
     match stage {
-        OutreachStage::Discovered | OutreachStage::Contacted | OutreachStage::Replied => LeadStage::Cold,
+        OutreachStage::Discovered | OutreachStage::Contacted | OutreachStage::Replied => {
+            LeadStage::Cold
+        }
         OutreachStage::Qualified => LeadStage::Qualified,
         OutreachStage::Interested => LeadStage::Interested,
         OutreachStage::Converted => LeadStage::Converted,
@@ -272,7 +302,12 @@ pub async fn sync_crm(state: &SharedState, campaign: &OutreachCampaign, lead: &m
         tracing::warn!(lead = %lead.id, error = %format!("{e:#}"), "outreach crm sync failed");
         let _ = state
             .storage
-            .log_outreach_error(Some(campaign.id), campaign.connection_id, "crm_sync", &format!("{e:#}"))
+            .log_outreach_error(
+                Some(campaign.id),
+                campaign.connection_id,
+                "crm_sync",
+                &format!("{e:#}"),
+            )
             .await;
     }
 }
@@ -295,7 +330,11 @@ async fn sync_crm_inner(
     if !lead.explanation.is_empty() {
         reasons.push(lead.explanation.clone());
     }
-    reasons.extend(lead.evidence.iter().map(|e| format!("{} — {}", e.criterion, e.source)));
+    reasons.extend(
+        lead.evidence
+            .iter()
+            .map(|e| format!("{} — {}", e.criterion, e.source)),
+    );
 
     let mut existing = match lead.crm_lead_id {
         Some(id) => state.storage.get_lead(id).await?,
@@ -364,7 +403,10 @@ pub async fn metrics(state: &SharedState, campaign_id: Uuid) -> R<Value> {
     let leads = state.storage.list_outreach_leads(c.id, None).await?;
     let mut stages = Map::new();
     for s in OutreachStage::ALL {
-        stages.insert(s.as_str().into(), json!(leads.iter().filter(|l| l.stage == s).count()));
+        stages.insert(
+            s.as_str().into(),
+            json!(leads.iter().filter(|l| l.stage == s).count()),
+        );
     }
     let crm_linked = leads.iter().filter(|l| l.crm_lead_id.is_some()).count();
     Ok(json!({

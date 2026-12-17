@@ -153,7 +153,11 @@ npm run dev
 cargo test --workspace
 cargo check --workspace
 cargo check -p smartdo --features tdlib   # requires tdjson
+./test/run_smoke.sh                       # HTTP smoke against a live SmartDo (see test/README.md)
+make ci                                    # check + lint + test + frontend build
 ```
+
+GitHub Actions (`.github/workflows/ci.yml`): rustfmt, `cargo` check/test/clippy, SBDO build/lint, `test/run_smoke.sh`, optional macOS TDLib job.
 
 ### Phase 1–2 nodes
 

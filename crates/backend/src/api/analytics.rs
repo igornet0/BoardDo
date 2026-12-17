@@ -6,7 +6,8 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use boarddo_shared::v2::{
-    ExternalSpendEntry, GoalAnalyticsReport, GoalAnalyticsRow, NewExternalSpend, compute_goal_report,
+    ExternalSpendEntry, GoalAnalyticsReport, GoalAnalyticsRow, NewExternalSpend,
+    compute_goal_report,
 };
 use chrono::Utc;
 use uuid::Uuid;

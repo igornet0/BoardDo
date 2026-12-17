@@ -216,7 +216,11 @@ mod tests {
         let trigger = json!({ "account_id": account.to_string() });
         let execs = vec![
             node_exec("answer", ExecutionStatus::Completed, None),
-            node_exec("reply", ExecutionStatus::Failed, Some("telegram.user: `text` is empty")),
+            node_exec(
+                "reply",
+                ExecutionStatus::Failed,
+                Some("telegram.user: `text` is empty"),
+            ),
         ];
         let failed = FailedExecution {
             workflow_id: Uuid::nil(),

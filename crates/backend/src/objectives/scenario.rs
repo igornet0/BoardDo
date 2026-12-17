@@ -24,7 +24,10 @@ pub fn is_russian(locale: &str) -> bool {
 /// Guess the language of the objective from its text (Cyrillic → ru).
 pub fn objective_locale(o: &Objective) -> &'static str {
     let sample = format!("{} {}", o.title, o.description);
-    if sample.chars().any(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'ё' | 'Ё')) {
+    if sample
+        .chars()
+        .any(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'ё' | 'Ё'))
+    {
         "ru"
     } else {
         "en"
@@ -143,10 +146,7 @@ pub fn build_definition(
 
     CreateWorkflowRequest {
         name: scenario_name(o, item),
-        description: format!(
-            "{}\n\nobjective:{}/{}",
-            item.title, o.id, item.id
-        ),
+        description: format!("{}\n\nobjective:{}/{}", item.title, o.id, item.id),
         nodes,
         edges,
     }
@@ -183,19 +183,40 @@ fn edge(source: &str, target: &str) -> Edge {
 /// Text block describing the objective for prompts.
 pub fn objective_brief(o: &Objective) -> String {
     let ru = is_russian(objective_locale(o));
-    let mut out = format!("# {} {}\n", if ru { "Цель:" } else { "Objective:" }, safe(&o.title));
+    let mut out = format!(
+        "# {} {}\n",
+        if ru { "Цель:" } else { "Objective:" },
+        safe(&o.title)
+    );
     if !o.description.trim().is_empty() {
         out.push_str(&format!("{}\n", safe(&o.description)));
     }
     if !o.characteristics.is_empty() {
-        out.push_str(if ru { "\n## Характеристики\n" } else { "\n## Characteristics\n" });
+        out.push_str(if ru {
+            "\n## Характеристики\n"
+        } else {
+            "\n## Characteristics\n"
+        });
         for c in &o.characteristics {
-            let unit = c.unit.as_deref().map(|u| format!(" {u}")).unwrap_or_default();
-            out.push_str(&format!("- {}: {}{}\n", safe(&c.key), safe(&c.value), safe(&unit)));
+            let unit = c
+                .unit
+                .as_deref()
+                .map(|u| format!(" {u}"))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                "- {}: {}{}\n",
+                safe(&c.key),
+                safe(&c.value),
+                safe(&unit)
+            ));
         }
     }
     if !o.success_criteria.is_empty() {
-        out.push_str(if ru { "\n## Критерии успеха\n" } else { "\n## Success criteria\n" });
+        out.push_str(if ru {
+            "\n## Критерии успеха\n"
+        } else {
+            "\n## Success criteria\n"
+        });
         for c in &o.success_criteria {
             out.push_str(&format!("- {}\n", safe(c)));
         }
@@ -396,7 +417,12 @@ mod tests {
         let ids: Vec<&str> = def.nodes.iter().map(|n| n.id.as_str()).collect();
         assert_eq!(ids, vec!["trigger", "search", "result"]);
         assert_eq!(def.edges.len(), 2);
-        assert!(def.nodes[2].config["prompt"].as_str().unwrap().contains("nodes.search.output.context"));
+        assert!(
+            def.nodes[2].config["prompt"]
+                .as_str()
+                .unwrap()
+                .contains("nodes.search.output.context")
+        );
         assert!(def.name.starts_with("🎯 Подготовить пост · 1 "));
     }
 
@@ -406,7 +432,12 @@ mod tests {
         let payload = trigger_payload(&o, o.item("i2").unwrap(), None);
         let ctx = payload["context"].as_str().unwrap();
         assert!(ctx.contains("Факт { {x} }"));
-        assert!(payload["brief"].as_str().unwrap().contains("Объём: 300 слов"));
+        assert!(
+            payload["brief"]
+                .as_str()
+                .unwrap()
+                .contains("Объём: 300 слов")
+        );
         assert_eq!(payload["item"]["path"], "2");
     }
 
@@ -415,6 +446,9 @@ mod tests {
         let o = objective();
         let a = build_definition(&o, o.item("i2").unwrap(), "c", "m");
         let b = build_definition(&o, o.item("i2").unwrap(), "c", "m");
-        assert_eq!(definition_hash(&a.nodes, &a.edges), definition_hash(&b.nodes, &b.edges));
+        assert_eq!(
+            definition_hash(&a.nodes, &a.edges),
+            definition_hash(&b.nodes, &b.edges)
+        );
     }
 }

@@ -57,7 +57,9 @@ pub fn default_grant_role() -> String {
 pub fn validate_grant_role(role: &str) -> Result<(), String> {
     match role {
         GRANT_ROLE_EXECUTOR | GRANT_ROLE_EDITOR | GRANT_ROLE_OWNER => Ok(()),
-        other => Err(format!("unknown grant role `{other}` (executor|editor|owner)")),
+        other => Err(format!(
+            "unknown grant role `{other}` (executor|editor|owner)"
+        )),
     }
 }
 
@@ -243,7 +245,10 @@ pub fn decide_grant(
         .iter()
         .filter(|g| g.principal == principal && g.is_live(now))
         .collect();
-    if let Some(g) = live.iter().find(|g| permissions_cover(&g.permissions, perms)) {
+    if let Some(g) = live
+        .iter()
+        .find(|g| permissions_cover(&g.permissions, perms))
+    {
         return GrantDecision::Granted(g.id);
     }
     if !requires_grant(perms, origin) {
@@ -300,8 +305,14 @@ mod tests {
 
     #[test]
     fn elevated_by_permission_or_agent_origin() {
-        assert!(!requires_grant(&ToolPermissions::locked_down(), ToolOrigin::User));
-        assert!(requires_grant(&ToolPermissions::locked_down(), ToolOrigin::Agent));
+        assert!(!requires_grant(
+            &ToolPermissions::locked_down(),
+            ToolOrigin::User
+        ));
+        assert!(requires_grant(
+            &ToolPermissions::locked_down(),
+            ToolOrigin::Agent
+        ));
         assert!(requires_grant(&net(), ToolOrigin::User));
         let shell = ToolPermissions {
             shell: true,
@@ -336,7 +347,13 @@ mod tests {
     fn non_owner_denied_without_grant_fail_closed() {
         let d = decide_grant("agent", &net(), ToolOrigin::User, &[], Utc::now());
         assert!(matches!(d, GrantDecision::Denied(_)));
-        let d = decide_grant("agent", &ToolPermissions::default(), ToolOrigin::Agent, &[], Utc::now());
+        let d = decide_grant(
+            "agent",
+            &ToolPermissions::default(),
+            ToolOrigin::Agent,
+            &[],
+            Utc::now(),
+        );
         assert!(matches!(d, GrantDecision::Denied(_)));
     }
 
@@ -344,7 +361,10 @@ mod tests {
     fn unprivileged_tool_needs_no_grant_but_uses_one_if_present() {
         let now = Utc::now();
         let p = ToolPermissions::default();
-        assert_eq!(decide_grant("agent", &p, ToolOrigin::User, &[], now), GrantDecision::Allowed);
+        assert_eq!(
+            decide_grant("agent", &p, ToolOrigin::User, &[], now),
+            GrantDecision::Allowed
+        );
         let g = grant("agent", p.clone());
         assert_eq!(
             decide_grant("agent", &p, ToolOrigin::User, std::slice::from_ref(&g), now),

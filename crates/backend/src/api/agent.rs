@@ -376,11 +376,7 @@ async fn load_legacy_api_key(state: &SharedState) -> anyhow::Result<Option<Strin
     match state.secrets.get(LEGACY_API_KEY_KEY).await? {
         Some(bytes) => {
             let s = String::from_utf8_lossy(&bytes).trim().to_string();
-            if s.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(s))
-            }
+            if s.is_empty() { Ok(None) } else { Ok(Some(s)) }
         }
         None => Ok(None),
     }

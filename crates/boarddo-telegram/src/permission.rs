@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-use tglib::{
-    TelegramAccountId, TelegramAccountPermissions, TelegramActionKind, TelegramError,
-};
+use tglib::{TelegramAccountId, TelegramAccountPermissions, TelegramActionKind, TelegramError};
 
 use crate::store::TelegramSessionStore;
 

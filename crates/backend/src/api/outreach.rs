@@ -33,14 +33,26 @@ const MAX_ERROR_LIMIT: u32 = 500;
 
 pub fn router() -> Router<SharedState> {
     Router::new()
-        .route("/outreach/campaigns", post(create_campaign).get(list_campaigns))
-        .route("/outreach/campaigns/{id}", get(get_campaign).patch(update_campaign))
+        .route(
+            "/outreach/campaigns",
+            post(create_campaign).get(list_campaigns),
+        )
+        .route(
+            "/outreach/campaigns/{id}",
+            get(get_campaign).patch(update_campaign),
+        )
         .route(
             "/outreach/campaigns/{id}/communities",
             post(add_communities).get(list_communities),
         )
-        .route("/outreach/campaigns/{id}/posts", post(add_posts).get(list_posts))
-        .route("/outreach/campaigns/{id}/leads", get(list_leads).post(upsert_lead))
+        .route(
+            "/outreach/campaigns/{id}/posts",
+            post(add_posts).get(list_posts),
+        )
+        .route(
+            "/outreach/campaigns/{id}/leads",
+            get(list_leads).post(upsert_lead),
+        )
         .route("/outreach/campaigns/{id}/drafts", get(list_drafts))
         .route("/outreach/campaigns/{id}/metrics", get(metrics))
         .route("/outreach/campaigns/{id}/errors", get(list_errors))
@@ -78,7 +90,10 @@ fn status_for(code: &str) -> StatusCode {
 
 fn err(e: OutreachError) -> ApiError {
     let status = status_for(&e.code);
-    (status, Json(serde_json::to_value(&e).unwrap_or_else(|_| json!({ "code": e.code }))))
+    (
+        status,
+        Json(serde_json::to_value(&e).unwrap_or_else(|_| json!({ "code": e.code }))),
+    )
 }
 
 fn owner(p: &AuthPrincipal) -> Result<&str, ApiError> {
@@ -102,7 +117,9 @@ async fn create_campaign(
     Json(input): Json<campaigns::CampaignInput>,
 ) -> ApiResult<Value> {
     let actor = owner(&p)?;
-    let c = campaigns::create_campaign(&state, input, actor).await.map_err(err)?;
+    let c = campaigns::create_campaign(&state, input, actor)
+        .await
+        .map_err(err)?;
     Ok(Json(json!(c)))
 }
 
@@ -129,7 +146,9 @@ async fn update_campaign(
     Json(patch): Json<campaigns::CampaignPatch>,
 ) -> ApiResult<Value> {
     let actor = owner(&p)?;
-    let c = campaigns::update_campaign(&state, id, patch, actor).await.map_err(err)?;
+    let c = campaigns::update_campaign(&state, id, patch, actor)
+        .await
+        .map_err(err)?;
     Ok(Json(json!(c)))
 }
 
@@ -168,7 +187,9 @@ async fn update_community(
     Json(patch): Json<campaigns::CommunityPatch>,
 ) -> ApiResult<Value> {
     let actor = owner(&p)?;
-    let c = campaigns::update_community(&state, id, patch, actor).await.map_err(err)?;
+    let c = campaigns::update_community(&state, id, patch, actor)
+        .await
+        .map_err(err)?;
     Ok(Json(json!(c)))
 }
 
@@ -200,7 +221,13 @@ async fn list_posts(
 ) -> ApiResult<Value> {
     owner(&p)?;
     service::campaign(&state, id).await.map_err(err)?;
-    let list = storage(state.storage.list_outreach_posts(id, q.author.as_deref()).await)?.0;
+    let list = storage(
+        state
+            .storage
+            .list_outreach_posts(id, q.author.as_deref())
+            .await,
+    )?
+    .0;
     Ok(Json(json!(list)))
 }
 
@@ -258,7 +285,9 @@ async fn correct_lead(
     Json(c): Json<leads::LeadCorrection>,
 ) -> ApiResult<Value> {
     let actor = owner(&p)?;
-    let lead = leads::correct_lead(&state, id, c, actor).await.map_err(err)?;
+    let lead = leads::correct_lead(&state, id, c, actor)
+        .await
+        .map_err(err)?;
     Ok(Json(json!(lead)))
 }
 
@@ -300,7 +329,9 @@ async fn update_lead_crm(
         .ok_or_else(|| err(OutreachError::invalid("body must be a JSON object")))?;
     if let Some(other) = obj.get("lead_id").and_then(Value::as_str) {
         if other != id.to_string() {
-            return Err(err(OutreachError::invalid("lead_id in body does not match the path")));
+            return Err(err(OutreachError::invalid(
+                "lead_id in body does not match the path",
+            )));
         }
     }
     obj.insert("lead_id".into(), json!(id));
@@ -359,7 +390,9 @@ async fn approve_draft(
 ) -> ApiResult<Value> {
     let actor = owner(&p)?;
     let text = body.and_then(|Json(b)| b.text);
-    let d = drafts::approve_draft(&state, id, text, actor).await.map_err(err)?;
+    let d = drafts::approve_draft(&state, id, text, actor)
+        .await
+        .map_err(err)?;
     Ok(Json(json!(d)))
 }
 
@@ -377,7 +410,9 @@ async fn reject_draft(
 ) -> ApiResult<Value> {
     let actor = owner(&p)?;
     let reason = body.and_then(|Json(b)| b.reason);
-    let d = drafts::reject_draft(&state, id, reason, actor).await.map_err(err)?;
+    let d = drafts::reject_draft(&state, id, reason, actor)
+        .await
+        .map_err(err)?;
     Ok(Json(json!(d)))
 }
 
@@ -415,7 +450,10 @@ async fn list_errors(
 ) -> ApiResult<Value> {
     owner(&p)?;
     service::campaign(&state, id).await.map_err(err)?;
-    let limit = q.limit.unwrap_or(DEFAULT_ERROR_LIMIT).clamp(1, MAX_ERROR_LIMIT);
+    let limit = q
+        .limit
+        .unwrap_or(DEFAULT_ERROR_LIMIT)
+        .clamp(1, MAX_ERROR_LIMIT);
     let list = storage(state.storage.list_outreach_errors(id, limit).await)?.0;
     Ok(Json(json!(list)))
 }
@@ -457,7 +495,11 @@ async fn set_webhook_flag(state: &SharedState, id: Uuid, on: bool) -> Result<(),
     let conn = storage(state.connections.get(id).await)?
         .0
         .ok_or_else(|| err(OutreachError::not_found("connection", id)))?;
-    let mut config = if conn.config.is_object() { conn.config } else { json!({}) };
+    let mut config = if conn.config.is_object() {
+        conn.config
+    } else {
+        json!({})
+    };
     config["webhook"] = json!(on);
     let req = UpdateConnectionRequest {
         name: conn.name,
@@ -485,9 +527,13 @@ async fn register_webhook(
     owner(&p)?;
     let base = body.base_url.trim().trim_end_matches('/');
     if !base.starts_with("https://") || base.len() <= "https://".len() {
-        return Err(err(OutreachError::invalid("base_url must be an https:// URL")));
+        return Err(err(OutreachError::invalid(
+            "base_url must be an https:// URL",
+        )));
     }
-    service::check_telegram_connection(&state, id).await.map_err(err)?;
+    service::check_telegram_connection(&state, id)
+        .await
+        .map_err(err)?;
     let (resolved, bot) = service::bot_for(&state, id).await.map_err(err)?;
     let secret = webhook_secret(&resolved.credentials).ok_or_else(|| {
         err(OutreachError::blocked(
@@ -518,7 +564,9 @@ async fn register_webhook(
         return Err(err(OutreachError::blocked(e.kind(), msg)));
     }
     set_webhook_flag(&state, id, true).await?;
-    Ok(Json(json!({ "ok": true, "webhook": true, "url": url, "bot_username": bot_username })))
+    Ok(Json(
+        json!({ "ok": true, "webhook": true, "url": url, "bot_username": bot_username }),
+    ))
 }
 
 async fn remove_webhook(
@@ -527,7 +575,9 @@ async fn remove_webhook(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Value> {
     owner(&p)?;
-    service::check_telegram_connection(&state, id).await.map_err(err)?;
+    service::check_telegram_connection(&state, id)
+        .await
+        .map_err(err)?;
     let (_, bot) = service::bot_for(&state, id).await.map_err(err)?;
     if let Err(e) = bot.delete_webhook().await {
         let msg = bot.redact(&e.to_string());
@@ -552,10 +602,17 @@ async fn inbound_webhook(
     let forbidden = || err(OutreachError::forbidden("webhook secret mismatch"));
     let (resolved, _) = service::bot_for(&state, connection_id).await.map_err(|e| {
         // Do not reveal whether the connection exists to unauthenticated callers.
-        if e.code == "not_found" { forbidden() } else { err(e) }
+        if e.code == "not_found" {
+            forbidden()
+        } else {
+            err(e)
+        }
     })?;
     if !service::webhook_mode(&resolved.config) {
-        return Err(err(OutreachError::blocked("not_webhook_mode", "connection is in polling mode")));
+        return Err(err(OutreachError::blocked(
+            "not_webhook_mode",
+            "connection is in polling mode",
+        )));
     }
     let expected = webhook_secret(&resolved.credentials).ok_or_else(forbidden)?;
     let given = headers
@@ -589,7 +646,10 @@ mod tests {
 
     #[test]
     fn webhook_secret_requires_non_empty_value() {
-        assert_eq!(webhook_secret(&json!({ "webhook_secret": " s3 " })).as_deref(), Some("s3"));
+        assert_eq!(
+            webhook_secret(&json!({ "webhook_secret": " s3 " })).as_deref(),
+            Some("s3")
+        );
         assert!(webhook_secret(&json!({ "webhook_secret": "  " })).is_none());
         assert!(webhook_secret(&json!({})).is_none());
     }

@@ -24,7 +24,10 @@ pub enum ToolError {
     Conflict(String),
     Invalid(String),
     /// The code did not pass its checks / tests; `details` has the build report.
-    BuildFailed { message: String, details: Value },
+    BuildFailed {
+        message: String,
+        details: Value,
+    },
     Internal(String),
     /// The principal is not allowed to run this tool.
     Forbidden(String),
@@ -37,7 +40,9 @@ pub enum ToolError {
 impl ToolError {
     pub fn message(&self) -> &str {
         match self {
-            Self::NotFound(m) | Self::Conflict(m) | Self::Invalid(m)
+            Self::NotFound(m)
+            | Self::Conflict(m)
+            | Self::Invalid(m)
             | Self::Internal(m)
             | Self::Forbidden(m)
             | Self::Exhausted(m)
@@ -132,7 +137,11 @@ impl ToolService {
             .await
             .map_err(ToolError::Internal)?
             .ok_or_else(|| ToolError::NotFound("tool not found".to_string()))?;
-        let versions = self.storage.list_custom_tool_versions(id).await.map_err(internal)?;
+        let versions = self
+            .storage
+            .list_custom_tool_versions(id)
+            .await
+            .map_err(internal)?;
         let executions = self
             .storage
             .list_custom_tool_executions(id, 50)
@@ -170,7 +179,10 @@ impl ToolService {
             .map_err(internal)?
             .is_some()
         {
-            return Err(ToolError::Conflict(format!("tool `{}` already exists", req.name)));
+            return Err(ToolError::Conflict(format!(
+                "tool `{}` already exists",
+                req.name
+            )));
         }
 
         let outcome = builder::build_with_repairer(req.code.clone(), &req, repairer)
@@ -178,7 +190,10 @@ impl ToolService {
             .map_err(ToolError::Invalid)?;
         if !outcome.activated {
             return Err(ToolError::BuildFailed {
-                message: outcome.failure.clone().unwrap_or_else(|| "validation failed".into()),
+                message: outcome
+                    .failure
+                    .clone()
+                    .unwrap_or_else(|| "validation failed".into()),
                 details: build_report(&outcome),
             });
         }
@@ -209,10 +224,16 @@ impl ToolService {
             .insert_custom_tool_version(&ver)
             .await
             .map_err(internal)?;
-        self.audit(&tool, created_by, "create", Some(ver.version), json!({
-            "origin": tool.origin,
-            "permissions": ver.permissions,
-        }))
+        self.audit(
+            &tool,
+            created_by,
+            "create",
+            Some(ver.version),
+            json!({
+                "origin": tool.origin,
+                "permissions": ver.permissions,
+            }),
+        )
         .await?;
 
         Ok(json!({
@@ -242,7 +263,8 @@ impl ToolService {
         if tool.origin == ToolOrigin::System {
             return Err(ToolError::Invalid("cannot modify SYSTEM tool".into()));
         }
-        self.authorize_manage(&tool, actor, ToolAction::Edit).await?;
+        self.authorize_manage(&tool, actor, ToolAction::Edit)
+            .await?;
         // The name is the identity; a new version keeps it.
         req.name = tool.name.clone();
 
@@ -290,12 +312,22 @@ impl ToolService {
             .await
             .map_err(internal)?;
 
-        let action = if outcome.activated { "update" } else { "update_failed" };
-        self.audit(&tool, actor, action, Some(ver.version), json!({
-            "status": ver.status,
-            "permissions": ver.permissions,
-            "failure": outcome.failure,
-        }))
+        let action = if outcome.activated {
+            "update"
+        } else {
+            "update_failed"
+        };
+        self.audit(
+            &tool,
+            actor,
+            action,
+            Some(ver.version),
+            json!({
+                "status": ver.status,
+                "permissions": ver.permissions,
+                "failure": outcome.failure,
+            }),
+        )
         .await?;
         Ok(json!({
             "tool": tool,
@@ -340,7 +372,8 @@ impl ToolService {
 
     #[cfg(test)]
     pub async fn run_tool(&self, name_or_id: &str, input: Value) -> Result<Value, ToolError> {
-        self.run_tool_as(name_or_id, input, &RunContext::owner()).await
+        self.run_tool_as(name_or_id, input, &RunContext::owner())
+            .await
     }
 
     /// Runs the active version on behalf of `ctx.principal`. Non-owner callers
@@ -396,7 +429,13 @@ impl ToolService {
         // The ledger first: once the code ran, a retry with the same key must
         // get this response back instead of executing again.
         self.storage
-            .finish_tool_run(run_id, Some(exec_id), result.duration_ms, &response, Utc::now())
+            .finish_tool_run(
+                run_id,
+                Some(exec_id),
+                result.duration_ms,
+                &response,
+                Utc::now(),
+            )
             .await
             .map_err(internal)?;
 
@@ -515,7 +554,8 @@ impl ToolService {
         if tool.origin == ToolOrigin::System {
             return Err(ToolError::Invalid("cannot delete SYSTEM tool".into()));
         }
-        self.authorize_manage(&tool, actor, ToolAction::Administer).await?;
+        self.authorize_manage(&tool, actor, ToolAction::Administer)
+            .await?;
         self.storage
             .delete_custom_tool(tool.id)
             .await

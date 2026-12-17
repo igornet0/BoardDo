@@ -13,8 +13,8 @@ use boarddo_shared::v2::Objective;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::objectives::{llm, scenario};
 use crate::integrations::openai::extract_json_object;
+use crate::objectives::{llm, scenario};
 use crate::projecthub::{self, PhClient};
 use crate::state::SharedState;
 
@@ -35,11 +35,17 @@ pub fn router() -> Router<SharedState> {
         .route("/extensions/projecthub/uninstall", post(uninstall))
         .route("/projecthub/{*rest}", any(proxy))
         .route("/projecthub-ai/projects/{id}/analyze", post(ai_analyze))
-        .route("/projecthub-ai/projects/{id}/suggest-tasks", post(ai_suggest_tasks))
+        .route(
+            "/projecthub-ai/projects/{id}/suggest-tasks",
+            post(ai_suggest_tasks),
+        )
 }
 
 fn hub() -> Result<std::sync::Arc<projecthub::ProjectHub>, (StatusCode, String)> {
-    projecthub::hub().ok_or((StatusCode::SERVICE_UNAVAILABLE, "ProjectHub extension is not initialised".into()))
+    projecthub::hub().ok_or((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "ProjectHub extension is not initialised".into(),
+    ))
 }
 
 fn bad(err: String) -> (StatusCode, String) {
@@ -68,7 +74,8 @@ struct InstallBody {
 async fn install(body: Option<Json<InstallBody>>) -> ApiResult<Value> {
     let hub = hub()?;
     let body = body.map(|Json(b)| b).unwrap_or_default();
-    hub.start_install(body.repo, body.branch).map_err(|e| (StatusCode::CONFLICT, e))?;
+    hub.start_install(body.repo, body.branch)
+        .map_err(|e| (StatusCode::CONFLICT, e))?;
     Ok(Json(hub.status().await))
 }
 
@@ -95,7 +102,9 @@ async fn use_installed(body: Option<Json<UseInstalledBody>>) -> ApiResult<Value>
 async fn self_test() -> ApiResult<Value> {
     let hub = hub()?;
     let report = hub.self_test().await.map_err(bad)?;
-    Ok(Json(json!({ "report": report, "status": hub.status().await })))
+    Ok(Json(
+        json!({ "report": report, "status": hub.status().await }),
+    ))
 }
 
 async fn enable() -> ApiResult<Value> {
@@ -167,11 +176,19 @@ async fn uninstall() -> ApiResult<Value> {
 }
 
 /// Transparent proxy so the UI can talk to ProjectHub without its token.
-async fn proxy(method: Method, Path(rest): Path<String>, RawQuery(query): RawQuery, body: Bytes) -> Response {
+async fn proxy(
+    method: Method,
+    Path(rest): Path<String>,
+    RawQuery(query): RawQuery,
+    body: Bytes,
+) -> Response {
     let client = match projecthub::client().await {
         Ok(c) => c,
         Err(err) => {
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": err, "code": "projecthub_unavailable" })))
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "error": err, "code": "projecthub_unavailable" })),
+            )
                 .into_response();
         }
     };
@@ -182,36 +199,68 @@ async fn proxy(method: Method, Path(rest): Path<String>, RawQuery(query): RawQue
     let body = (!body.is_empty()).then(|| body.to_vec());
     match client.raw(method, &path, body).await {
         Ok((status, text)) => {
-            let mut resp = (StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY), text).into_response();
-            resp.headers_mut()
-                .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            let mut resp = (
+                StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY),
+                text,
+            )
+                .into_response();
+            resp.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            );
             resp
         }
-        Err(err) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": err, "code": "projecthub_error" }))).into_response(),
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": err, "code": "projecthub_error" })),
+        )
+            .into_response(),
     }
 }
 
 // ─── AI actions ─────────────────────────────────────────────────────────────
 
 async fn ph() -> Result<PhClient, (StatusCode, String)> {
-    projecthub::client().await.map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, e))
+    projecthub::client()
+        .await
+        .map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, e))
 }
 
 /// Facts an LLM needs about a project: `.brdd` summary, notes, layout, README, history.
-async fn project_facts(client: &PhClient, id: &str) -> Result<(Value, String), (StatusCode, String)> {
-    let detail = client.get(&format!("projects/{id}/detail")).await.map_err(bad)?;
-    let mut bundle = client.get(&format!("projects/{id}/brdd")).await.map_err(bad)?;
+async fn project_facts(
+    client: &PhClient,
+    id: &str,
+) -> Result<(Value, String), (StatusCode, String)> {
+    let detail = client
+        .get(&format!("projects/{id}/detail"))
+        .await
+        .map_err(bad)?;
+    let mut bundle = client
+        .get(&format!("projects/{id}/brdd"))
+        .await
+        .map_err(bad)?;
     if bundle["exists"] != Value::Bool(true) {
         client
             .post(&format!("projects/{id}/brdd/refresh"), json!({}))
             .await
             .map_err(bad)?;
-        bundle = client.get(&format!("projects/{id}/brdd")).await.map_err(bad)?;
+        bundle = client
+            .get(&format!("projects/{id}/brdd"))
+            .await
+            .map_err(bad)?;
     }
-    let tree = client.get(&format!("projects/{id}/tree?depth=2")).await.unwrap_or(Value::Null);
+    let tree = client
+        .get(&format!("projects/{id}/tree?depth=2"))
+        .await
+        .unwrap_or(Value::Null);
     let paths: Vec<&str> = tree["entries"]
         .as_array()
-        .map(|e| e.iter().filter_map(|x| x["path"].as_str()).take(200).collect())
+        .map(|e| {
+            e.iter()
+                .filter_map(|x| x["path"].as_str())
+                .take(200)
+                .collect()
+        })
         .unwrap_or_default();
     let readme = client
         .get(&format!("projects/{id}/file?path=README.md&max_bytes=6000"))
@@ -222,7 +271,13 @@ async fn project_facts(client: &PhClient, id: &str) -> Result<(Value, String), (
         .as_array()
         .map(|c| {
             c.iter()
-                .map(|x| format!("- {} {}", x["hash"].as_str().unwrap_or(""), x["message"].as_str().unwrap_or("")))
+                .map(|x| {
+                    format!(
+                        "- {} {}",
+                        x["hash"].as_str().unwrap_or(""),
+                        x["message"].as_str().unwrap_or("")
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -230,28 +285,49 @@ async fn project_facts(client: &PhClient, id: &str) -> Result<(Value, String), (
         .as_array()
         .map(|t| {
             t.iter()
-                .map(|x| format!("- [{}] {}", x["status"].as_str().unwrap_or("?"), x["title"].as_str().unwrap_or("")))
+                .map(|x| {
+                    format!(
+                        "- [{}] {}",
+                        x["status"].as_str().unwrap_or("?"),
+                        x["title"].as_str().unwrap_or("")
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default();
 
     let mut out = String::new();
-    out.push_str(&scenario::truncate(bundle["summary_md"].as_str().unwrap_or("(no .brdd summary)"), 8000));
+    out.push_str(&scenario::truncate(
+        bundle["summary_md"]
+            .as_str()
+            .unwrap_or("(no .brdd summary)"),
+        8000,
+    ));
     if let Some(notes) = bundle["notes_md"].as_str().filter(|n| !n.trim().is_empty()) {
-        out.push_str(&format!("\n\n## Existing AI notes\n{}", scenario::truncate(notes, 3000)));
+        out.push_str(&format!(
+            "\n\n## Existing AI notes\n{}",
+            scenario::truncate(notes, 3000)
+        ));
     }
     if !paths.is_empty() {
         out.push_str(&format!("\n\n## Layout (depth 2)\n{}", paths.join("\n")));
     }
     if let Some(r) = readme {
-        out.push_str(&format!("\n\n## README.md\n{}", scenario::truncate(&r, 5000)));
+        out.push_str(&format!(
+            "\n\n## README.md\n{}",
+            scenario::truncate(&r, 5000)
+        ));
     }
     if !commits.is_empty() {
         out.push_str(&format!("\n\n## Recent commits\n{}", commits.join("\n")));
     }
     out.push_str(&format!(
         "\n\n## Tasks in Project Hub\n{}",
-        if tasks.is_empty() { "(none)".to_string() } else { tasks.join("\n") }
+        if tasks.is_empty() {
+            "(none)".to_string()
+        } else {
+            tasks.join("\n")
+        }
     ));
     Ok((detail, out))
 }
@@ -270,11 +346,21 @@ fn lang(locale: Option<&str>) -> &'static str {
 }
 
 /// AI writes an engineering brief into `.brdd/ai-summary.md`.
-async fn ai_analyze(State(state): State<SharedState>, Path(id): Path<String>, body: Option<Json<AnalyzeBody>>) -> ApiResult<Value> {
+async fn ai_analyze(
+    State(state): State<SharedState>,
+    Path(id): Path<String>,
+    body: Option<Json<AnalyzeBody>>,
+) -> ApiResult<Value> {
     let body = body.map(|Json(b)| b).unwrap_or_default();
     let client = ph().await?;
     let (detail, facts) = project_facts(&client, &id).await?;
-    let llm = llm::resolve_for(&state, &Objective::new("projecthub"), boarddo_shared::v2::TaskKind::Summarization).await.map_err(bad)?;
+    let llm = llm::resolve_for(
+        &state,
+        &Objective::new("projecthub"),
+        boarddo_shared::v2::TaskKind::Summarization,
+    )
+    .await
+    .map_err(bad)?;
     let system = format!(
         "You are a senior engineer writing a project brief for teammates and AI agents. {} \
          Return Markdown only (no code fences around the whole answer) with these sections, headings \
@@ -300,7 +386,10 @@ async fn ai_analyze(State(state): State<SharedState>, Path(id): Path<String>, bo
         chrono::Utc::now().format("%Y-%m-%d %H:%M UTC")
     );
     let bundle = client
-        .put(&format!("projects/{id}/brdd/notes"), json!({ "markdown": stamped }))
+        .put(
+            &format!("projects/{id}/brdd/notes"),
+            json!({ "markdown": stamped }),
+        )
         .await
         .map_err(bad)?;
     Ok(Json(json!({ "model": llm.model, "bundle": bundle })))
@@ -319,12 +408,22 @@ struct SuggestBody {
 }
 
 /// AI proposes tasks for the project; `apply` creates them in Project Hub.
-async fn ai_suggest_tasks(State(state): State<SharedState>, Path(id): Path<String>, body: Option<Json<SuggestBody>>) -> ApiResult<Value> {
+async fn ai_suggest_tasks(
+    State(state): State<SharedState>,
+    Path(id): Path<String>,
+    body: Option<Json<SuggestBody>>,
+) -> ApiResult<Value> {
     let body = body.map(|Json(b)| b).unwrap_or_default();
     let count = body.count.unwrap_or(5).clamp(1, 15);
     let client = ph().await?;
     let (detail, facts) = project_facts(&client, &id).await?;
-    let llm = llm::resolve_for(&state, &Objective::new("projecthub"), boarddo_shared::v2::TaskKind::Planning).await.map_err(bad)?;
+    let llm = llm::resolve_for(
+        &state,
+        &Objective::new("projecthub"),
+        boarddo_shared::v2::TaskKind::Planning,
+    )
+    .await
+    .map_err(bad)?;
     let system = format!(
         "You plan engineering work for a code project. {} Propose up to {count} concrete, independent tasks \
          that move the project forward (bugs, missing tests, docs, refactors, features from the README/notes, \
@@ -334,7 +433,10 @@ async fn ai_suggest_tasks(State(state): State<SharedState>, Path(id): Path<Strin
          {{\"tasks\":[{{\"title\":\"…\",\"description\":\"…\",\"priority\":\"medium\",\"due_in_days\":null}}]}}",
         lang(body.locale.as_deref())
     );
-    let mut user = format!("Project: {}\n\n{facts}", detail["project"]["name"].as_str().unwrap_or("?"));
+    let mut user = format!(
+        "Project: {}\n\n{facts}",
+        detail["project"]["name"].as_str().unwrap_or("?")
+    );
     if let Some(i) = body.instruction.as_deref().filter(|s| !s.trim().is_empty()) {
         user.push_str(&format!("\n\nFocus requested by the user: {i}"));
     }
@@ -342,7 +444,8 @@ async fn ai_suggest_tasks(State(state): State<SharedState>, Path(id): Path<Strin
         .chat(&system, &user, 0.3, 16_000, 300_000)
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
-    let parsed = extract_json_object(&raw).ok_or_else(|| (StatusCode::BAD_GATEWAY, "AI reply is not JSON".to_string()))?;
+    let parsed = extract_json_object(&raw)
+        .ok_or_else(|| (StatusCode::BAD_GATEWAY, "AI reply is not JSON".to_string()))?;
     let drafts: Vec<Value> = parsed["tasks"]
         .as_array()
         .cloned()
@@ -378,7 +481,13 @@ async fn ai_suggest_tasks(State(state): State<SharedState>, Path(id): Path<Strin
                 Ok(mut task) => {
                     if body.github_issues {
                         let tid = task["id"].as_str().unwrap_or_default().to_string();
-                        match client.post(&format!("tasks/{tid}/github-issue"), json!({ "labels": ["boarddo"] })).await {
+                        match client
+                            .post(
+                                &format!("tasks/{tid}/github-issue"),
+                                json!({ "labels": ["boarddo"] }),
+                            )
+                            .await
+                        {
                             Ok(t) => task = t,
                             Err(e) => errors.push(e),
                         }
@@ -389,5 +498,7 @@ async fn ai_suggest_tasks(State(state): State<SharedState>, Path(id): Path<Strin
             }
         }
     }
-    Ok(Json(json!({ "model": llm.model, "tasks": drafts, "created": created, "errors": errors })))
+    Ok(Json(
+        json!({ "model": llm.model, "tasks": drafts, "created": created, "errors": errors }),
+    ))
 }

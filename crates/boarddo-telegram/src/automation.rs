@@ -224,7 +224,11 @@ mod tests {
             &event("hello", false),
             false
         ));
-        assert!(matches_message_trigger(&filter, &event("hello", true), false));
+        assert!(matches_message_trigger(
+            &filter,
+            &event("hello", true),
+            false
+        ));
         assert!(!matches_message_trigger(
             &filter,
             &event("hello", true),

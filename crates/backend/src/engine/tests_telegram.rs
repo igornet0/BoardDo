@@ -5,15 +5,13 @@ mod tests {
     use std::sync::Arc;
 
     use boarddo_shared::{Edge, Node, Position, WorkflowDefinition, type_ids};
+    use boarddo_telegram::{ChatMembersResult, TelegramUserGateway};
+    use serde_json::json;
     use tglib::{
         ChatMembersResponse, ForwardMessagesRequest, GetChatMembersRequest, TelegramChatMember,
         TelegramUser, TelegramUserId,
     };
-    use tglib::{
-        TelegramAccountId, TelegramChatId, TelegramError, TelegramMessageId,
-    };
-    use boarddo_telegram::{ChatMembersResult, TelegramUserGateway};
-    use serde_json::json;
+    use tglib::{TelegramAccountId, TelegramChatId, TelegramError, TelegramMessageId};
     use uuid::Uuid;
 
     use crate::engine::Engine;
@@ -362,7 +360,10 @@ mod tests {
         // Soft failure: the run goes on, but is marked degraded.
         assert_eq!(result.status, boarddo_shared::ExecutionStatus::Completed);
         let err = result.error.as_deref().unwrap_or_default();
-        assert!(err.starts_with("node `hidden`: degraded:") && err.contains("member list hidden"), "{err}");
+        assert!(
+            err.starts_with("node `hidden`: degraded:") && err.contains("member list hidden"),
+            "{err}"
+        );
         let sends = gw.sends.lock().unwrap();
         assert_eq!(
             sends[0].2,

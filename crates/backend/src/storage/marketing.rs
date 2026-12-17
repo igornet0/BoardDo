@@ -312,12 +312,11 @@ impl Storage {
     }
 
     pub async fn list_research_notes(&self, run_id: Uuid) -> anyhow::Result<Vec<ResearchNote>> {
-        let rows: Vec<NoteRow> = sqlx::query_as(
-            "SELECT * FROM research_notes WHERE run_id = ? ORDER BY created_at ASC",
-        )
-        .bind(run_id.to_string())
-        .fetch_all(&self.pool)
-        .await?;
+        let rows: Vec<NoteRow> =
+            sqlx::query_as("SELECT * FROM research_notes WHERE run_id = ? ORDER BY created_at ASC")
+                .bind(run_id.to_string())
+                .fetch_all(&self.pool)
+                .await?;
         rows.into_iter().map(row_to_note).collect()
     }
 
@@ -395,19 +394,15 @@ impl Storage {
     }
 
     pub async fn list_content_drafts(&self, run_id: Uuid) -> anyhow::Result<Vec<ContentDraft>> {
-        let rows: Vec<DraftRow> = sqlx::query_as(
-            "SELECT * FROM content_drafts WHERE run_id = ? ORDER BY created_at ASC",
-        )
-        .bind(run_id.to_string())
-        .fetch_all(&self.pool)
-        .await?;
+        let rows: Vec<DraftRow> =
+            sqlx::query_as("SELECT * FROM content_drafts WHERE run_id = ? ORDER BY created_at ASC")
+                .bind(run_id.to_string())
+                .fetch_all(&self.pool)
+                .await?;
         rows.into_iter().map(row_to_draft).collect()
     }
 
-    pub async fn upsert_conversation(
-        &self,
-        conv: &MarketingConversation,
-    ) -> anyhow::Result<()> {
+    pub async fn upsert_conversation(&self, conv: &MarketingConversation) -> anyhow::Result<()> {
         sqlx::query(
             r#"
             INSERT INTO marketing_conversations (
@@ -521,10 +516,7 @@ impl Storage {
             })
             .or_else(|| run.as_ref().and_then(|r| r.last_think.clone()));
 
-        let channel_weights = run
-            .as_ref()
-            .map(|r| r.strategy.clone())
-            .unwrap_or_default();
+        let channel_weights = run.as_ref().map(|r| r.strategy.clone()).unwrap_or_default();
 
         let autonomy_level = autonomy_from_constraints(constraints);
 
@@ -553,7 +545,12 @@ impl Storage {
         funnel.leads = prod_leads.len() as u32;
         funnel.interested = prod_leads
             .iter()
-            .filter(|l| matches!(l.stage, LeadStage::Interested | LeadStage::Qualified | LeadStage::Converted))
+            .filter(|l| {
+                matches!(
+                    l.stage,
+                    LeadStage::Interested | LeadStage::Qualified | LeadStage::Converted
+                )
+            })
             .count() as u32;
         funnel.qualified = prod_leads
             .iter()
@@ -583,25 +580,13 @@ impl Storage {
                 MarketingStage::Engage => funnel.conversations > 0,
                 MarketingStage::Lead => funnel.leads > 0,
                 MarketingStage::Analytics => experiments.iter().any(|e| {
-                    e.metrics
-                        .get("leads")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(0)
-                        > 0
-                        || e.metrics
-                            .get("posts")
-                            .and_then(Value::as_u64)
-                            .unwrap_or(0)
-                            > 0
+                    e.metrics.get("leads").and_then(Value::as_u64).unwrap_or(0) > 0
+                        || e.metrics.get("posts").and_then(Value::as_u64).unwrap_or(0) > 0
                 }),
                 MarketingStage::Learn => !strategy_deltas.is_empty() || !learnings.is_empty(),
             };
             let status = if *s == stage {
-                if done {
-                    "done"
-                } else {
-                    "running"
-                }
+                if done { "done" } else { "running" }
             } else if done {
                 "done"
             } else {
@@ -637,7 +622,11 @@ fn row_to_lead(row: LeadRow) -> anyhow::Result<Lead> {
         id: Uuid::parse_str(&row.id)?,
         goal_id: Uuid::parse_str(&row.goal_id)?,
         run_id: Uuid::parse_str(&row.run_id)?,
-        campaign_id: row.campaign_id.as_deref().map(Uuid::parse_str).transpose()?,
+        campaign_id: row
+            .campaign_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()?,
         experiment_id: row
             .experiment_id
             .as_deref()
@@ -662,7 +651,11 @@ fn row_to_note(row: NoteRow) -> anyhow::Result<ResearchNote> {
         id: Uuid::parse_str(&row.id)?,
         goal_id: Uuid::parse_str(&row.goal_id)?,
         run_id: Uuid::parse_str(&row.run_id)?,
-        campaign_id: row.campaign_id.as_deref().map(Uuid::parse_str).transpose()?,
+        campaign_id: row
+            .campaign_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()?,
         note_type: ResearchNoteType::parse(&row.note_type),
         content: row.content,
         source_url: row.source_url,
@@ -679,7 +672,11 @@ fn row_to_draft(row: DraftRow) -> anyhow::Result<ContentDraft> {
         id: Uuid::parse_str(&row.id)?,
         goal_id: Uuid::parse_str(&row.goal_id)?,
         run_id: Uuid::parse_str(&row.run_id)?,
-        campaign_id: row.campaign_id.as_deref().map(Uuid::parse_str).transpose()?,
+        campaign_id: row
+            .campaign_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()?,
         experiment_id: row
             .experiment_id
             .as_deref()
@@ -704,7 +701,11 @@ fn row_to_conv(row: ConvRow) -> anyhow::Result<MarketingConversation> {
         id: Uuid::parse_str(&row.id)?,
         goal_id: Uuid::parse_str(&row.goal_id)?,
         run_id: Uuid::parse_str(&row.run_id)?,
-        campaign_id: row.campaign_id.as_deref().map(Uuid::parse_str).transpose()?,
+        campaign_id: row
+            .campaign_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()?,
         lead_id: row.lead_id.as_deref().map(Uuid::parse_str).transpose()?,
         experiment_id: row
             .experiment_id

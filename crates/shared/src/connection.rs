@@ -125,7 +125,10 @@ fn config_provider(config: &Value) -> LlmProvider {
 
 /// Base URL for any LLM connection (connection type wins over config defaults).
 pub fn llm_base_url(connection_type: &str, config: &Value) -> String {
-    if llm_provider(connection_type, config) == LlmProvider::Anthropic && !has_str(config, "base_url") && !has_str(config, "api_base") {
+    if llm_provider(connection_type, config) == LlmProvider::Anthropic
+        && !has_str(config, "base_url")
+        && !has_str(config, "api_base")
+    {
         return ANTHROPIC_BASE_URL.to_string();
     }
     openai_base_url(config)
@@ -133,7 +136,9 @@ pub fn llm_base_url(connection_type: &str, config: &Value) -> String {
 
 /// Default chat model for any LLM connection.
 pub fn llm_default_model(connection_type: &str, config: &Value) -> String {
-    if llm_provider(connection_type, config) == LlmProvider::Anthropic && !has_str(config, "default_model") {
+    if llm_provider(connection_type, config) == LlmProvider::Anthropic
+        && !has_str(config, "default_model")
+    {
         return CLAUDE_DEFAULT_MODEL.to_string();
     }
     openai_default_model(config)

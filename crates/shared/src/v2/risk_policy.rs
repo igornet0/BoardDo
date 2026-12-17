@@ -60,7 +60,10 @@ pub fn effective_require_approval(require: &[String], level: AutonomyLevel) -> V
 pub fn is_spend_tool(type_id: &str) -> bool {
     let canonical = resolve_tool_alias(type_id);
     if let Some(d) = lookup_tool(canonical)
-        && matches!(d.capability, caps::ADS_LAUNCH | caps::BILLING_WRITE | "payments")
+        && matches!(
+            d.capability,
+            caps::ADS_LAUNCH | caps::BILLING_WRITE | "payments"
+        )
     {
         return true;
     }
@@ -75,7 +78,11 @@ pub fn is_spend_tool(type_id: &str) -> bool {
 pub fn is_passive_kind(kind: NodeKind) -> bool {
     matches!(
         kind,
-        NodeKind::Trigger | NodeKind::Data | NodeKind::Decision | NodeKind::Control | NodeKind::Debug
+        NodeKind::Trigger
+            | NodeKind::Data
+            | NodeKind::Decision
+            | NodeKind::Control
+            | NodeKind::Debug
     )
 }
 
@@ -178,7 +185,9 @@ impl ToolScope {
             }
             if runs_named_tool(type_id) {
                 let Some(name) = named_tool_ref(config) else {
-                    return Err(format!("`{type_id}` without a tool name can not be checked"));
+                    return Err(format!(
+                        "`{type_id}` without a tool name can not be checked"
+                    ));
                 };
                 if !allowlist_allows_named(list, name) {
                     return Err(format!(
@@ -266,7 +275,11 @@ pub fn parse_needs_approval(err: &str) -> Option<String> {
     let rest = err.strip_prefix(NEEDS_APPROVAL_PREFIX)?;
     let cap = rest.split(':').next().unwrap_or_default().trim();
     // Capabilities may contain dots but never colons; empty is malformed.
-    if cap.is_empty() { None } else { Some(cap.to_string()) }
+    if cap.is_empty() {
+        None
+    } else {
+        Some(cap.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -301,7 +314,10 @@ mod tests {
     fn level3_drops_publish_keeps_hard_list() {
         let req = vec![caps::TELEGRAM_WRITE.to_string(), "telegram.publish".into()];
         let out = effective_require_approval(&req, AutonomyLevel(3));
-        assert!(!out.iter().any(|c| c == caps::TELEGRAM_WRITE || c == "telegram.publish"));
+        assert!(
+            !out.iter()
+                .any(|c| c == caps::TELEGRAM_WRITE || c == "telegram.publish")
+        );
         assert!(out.iter().any(|c| c == "payments"));
         assert!(out.iter().any(|c| c == caps::ADS_LAUNCH));
         let low = effective_require_approval(&req, AutonomyLevel(2));
@@ -364,32 +380,54 @@ mod tests {
     fn scope_checks_every_goal_and_named_tools() {
         let empty = ToolScope::new().with("g0", vec![]);
         assert!(empty.is_empty());
-        assert!(empty.check_node("shell.exec", &serde_json::json!({})).is_ok());
+        assert!(
+            empty
+                .check_node("shell.exec", &serde_json::json!({}))
+                .is_ok()
+        );
 
         let scope = ToolScope::new()
             .with("g1", vec!["web.search".into(), "tool.run:summarize".into()])
             .with("g2", vec!["web.search".into(), "tool.run".into()]);
-        assert!(scope.check_node("web.search", &serde_json::json!({})).is_ok());
+        assert!(
+            scope
+                .check_node("web.search", &serde_json::json!({}))
+                .is_ok()
+        );
         // Passive routing nodes never act.
-        assert!(scope.check_node("trigger.manual", &serde_json::json!({})).is_ok());
-        let e = scope.check_node("http.request", &serde_json::json!({})).unwrap_err();
+        assert!(
+            scope
+                .check_node("trigger.manual", &serde_json::json!({}))
+                .is_ok()
+        );
+        let e = scope
+            .check_node("http.request", &serde_json::json!({}))
+            .unwrap_err();
         assert!(e.contains("g1"), "{e}");
-        assert!(scope
-            .check_node("tool.run", &serde_json::json!({"tool_name": "summarize"}))
-            .is_ok());
+        assert!(
+            scope
+                .check_node("tool.run", &serde_json::json!({"tool_name": "summarize"}))
+                .is_ok()
+        );
         // Alias of tool.run is checked the same way.
         let e = scope
             .check_node("python.run", &serde_json::json!({"name": "exfiltrate"}))
             .unwrap_err();
         assert!(e.contains("exfiltrate"), "{e}");
-        assert!(scope.check_node("tool.run", &serde_json::json!({})).is_err());
+        assert!(
+            scope
+                .check_node("tool.run", &serde_json::json!({}))
+                .is_err()
+        );
         // A goal that does not list tool.run at all denies it even if another allows it.
         let only_g2 = ToolScope::new()
             .with("g2", vec!["tool.run".into()])
             .with("g3", vec!["web.search".into()]);
-        assert!(only_g2
-            .check_node("tool.run", &serde_json::json!({"name": "x"}))
-            .is_err());
+        assert!(
+            only_g2
+                .check_node("tool.run", &serde_json::json!({"name": "x"}))
+                .is_err()
+        );
     }
 
     #[test]

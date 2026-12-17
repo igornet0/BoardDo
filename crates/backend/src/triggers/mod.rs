@@ -182,10 +182,8 @@ pub async fn fire_execution(
         )
         .await?;
 
-    let accepted = boarddo_shared::ExecutionChangelogEntry::accepted(
-        ctx.source.as_str(),
-        &ctx.payload,
-    );
+    let accepted =
+        boarddo_shared::ExecutionChangelogEntry::accepted(ctx.source.as_str(), &ctx.payload);
     if let Err(err) = state
         .storage
         .create_execution_changelog(
@@ -251,12 +249,7 @@ pub async fn fire_execution(
         let status = result.status;
         let entries = changelog.lock().map(|g| g.clone()).unwrap_or_default();
         if let Err(err) = storage
-            .finish_execution_changelog(
-                execution_id,
-                status,
-                result.error.clone(),
-                &entries,
-            )
+            .finish_execution_changelog(execution_id, status, result.error.clone(), &entries)
             .await
         {
             tracing::error!(error = %err, %execution_id, "failed to finish execution changelog");
@@ -436,7 +429,10 @@ mod tests {
 
     #[test]
     fn catalogued_nodes_pass() {
-        assert_eq!(check_catalog(&def(&["trigger.manual", "web.search"])), Ok(()));
+        assert_eq!(
+            check_catalog(&def(&["trigger.manual", "web.search"])),
+            Ok(())
+        );
     }
 
     #[test]
@@ -462,6 +458,9 @@ mod tests {
             .filter(|t| !boarddo_shared::v2::lookup_tool(t).is_some_and(|d| d.available))
             .collect();
         missing.sort();
-        assert!(missing.is_empty(), "engine handlers missing from catalog: {missing:?}");
+        assert!(
+            missing.is_empty(),
+            "engine handlers missing from catalog: {missing:?}"
+        );
     }
 }

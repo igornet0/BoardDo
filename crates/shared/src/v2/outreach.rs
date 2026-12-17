@@ -16,7 +16,8 @@ use serde_json::Value;
 use uuid::Uuid;
 
 /// Appended to every bot DM so the recipient can stop further messages.
-pub const OPT_OUT_FOOTER: &str = "\n\n— Чтобы больше не получать сообщения, ответьте «стоп» / reply STOP.";
+pub const OPT_OUT_FOOTER: &str =
+    "\n\n— Чтобы больше не получать сообщения, ответьте «стоп» / reply STOP.";
 
 /// Max approved sends per bot connection per UTC day.
 pub const DAILY_SEND_CAP: u32 = 20;
@@ -141,9 +142,7 @@ pub fn parse_telegram_link(raw: &str) -> Result<TelegramLink, String> {
         .strip_prefix("https://")
         .or_else(|| s.strip_prefix("http://"))
         .unwrap_or(s);
-    let rest = rest
-        .strip_prefix("www.")
-        .unwrap_or(rest);
+    let rest = rest.strip_prefix("www.").unwrap_or(rest);
     let handle = if let Some(h) = rest.strip_prefix('@') {
         h
     } else if let Some(p) = rest
@@ -151,18 +150,25 @@ pub fn parse_telegram_link(raw: &str) -> Result<TelegramLink, String> {
         .or_else(|| rest.strip_prefix("telegram.me/"))
     {
         if p.starts_with('+') || p.starts_with("joinchat") {
-            return Err(format!("`{raw}` is a private invite link; only public links are allowed"));
+            return Err(format!(
+                "`{raw}` is a private invite link; only public links are allowed"
+            ));
         }
         let p = p.strip_prefix("s/").unwrap_or(p);
         p.split(['/', '?', '#']).next().unwrap_or("")
     } else {
-        return Err(format!("`{raw}` is not a public Telegram link (@name or t.me/name)"));
+        return Err(format!(
+            "`{raw}` is not a public Telegram link (@name or t.me/name)"
+        ));
     };
     let handle = handle.to_ascii_lowercase();
     if !valid_username(&handle) {
         return Err(format!("`{raw}`: invalid Telegram username"));
     }
-    Ok(TelegramLink { link: format!("https://t.me/{handle}"), handle })
+    Ok(TelegramLink {
+        link: format!("https://t.me/{handle}"),
+        handle,
+    })
 }
 
 /// Telegram usernames: 5..32 chars, `[a-z0-9_]`, start with a letter.
@@ -219,11 +225,43 @@ pub struct QualificationCriteria {
 /// Terms that point at special categories of personal data. Criteria and
 /// evidence touching them are dropped, never scored.
 const SENSITIVE_TERMS: &[&str] = &[
-    "здоров", "болезн", "диагноз", "инвалид", "беремен", "религ", "вера ", "церк", "мечет",
-    "политич", "партия", "национальн", "этнич", "раса", "расов", "ориентац", "гей", "лгбт",
-    "профсоюз", "судимост", "health", "disease", "diagnos", "disabilit", "pregnan", "religio",
-    "church", "mosque", "politic", "ethnic", "race", "racial", "sexual orientation", "gay",
-    "lgbt", "trade union", "criminal record",
+    "здоров",
+    "болезн",
+    "диагноз",
+    "инвалид",
+    "беремен",
+    "религ",
+    "вера ",
+    "церк",
+    "мечет",
+    "политич",
+    "партия",
+    "национальн",
+    "этнич",
+    "раса",
+    "расов",
+    "ориентац",
+    "гей",
+    "лгбт",
+    "профсоюз",
+    "судимост",
+    "health",
+    "disease",
+    "diagnos",
+    "disabilit",
+    "pregnan",
+    "religio",
+    "church",
+    "mosque",
+    "politic",
+    "ethnic",
+    "race",
+    "racial",
+    "sexual orientation",
+    "gay",
+    "lgbt",
+    "trade union",
+    "criminal record",
 ];
 
 pub fn is_sensitive(text: &str) -> bool {
@@ -272,12 +310,31 @@ enum Bucket {
 }
 
 fn classify_clause(clause: &str) -> (Bucket, &str) {
-    for p in ["исключая ", "исключить ", "кроме ", "не ", "без ", "exclude ", "except ", "not ", "no "] {
+    for p in [
+        "исключая ",
+        "исключить ",
+        "кроме ",
+        "не ",
+        "без ",
+        "exclude ",
+        "except ",
+        "not ",
+        "no ",
+    ] {
         if let Some(rest) = clause.strip_prefix(p) {
             return (Bucket::Exclude, rest);
         }
     }
-    for p in ["желательно ", "плюс ", "бонус ", "nice to have ", "nice ", "bonus ", "prefer ", "preferably "] {
+    for p in [
+        "желательно ",
+        "плюс ",
+        "бонус ",
+        "nice to have ",
+        "nice ",
+        "bonus ",
+        "prefer ",
+        "preferably ",
+    ] {
         if let Some(rest) = clause.strip_prefix(p) {
             return (Bucket::Nice, rest);
         }
@@ -287,12 +344,22 @@ fn classify_clause(clause: &str) -> (Bucket, &str) {
 
 fn strip_lead_words(s: &str) -> String {
     let mut s = s.trim();
-    for p in ["ищем ", "нужны ", "нужен ", "целевая аудитория ", "аудитория ", "looking for ", "target ", "audience "] {
+    for p in [
+        "ищем ",
+        "нужны ",
+        "нужен ",
+        "целевая аудитория ",
+        "аудитория ",
+        "looking for ",
+        "target ",
+        "audience ",
+    ] {
         if let Some(rest) = s.strip_prefix(p) {
             s = rest.trim();
         }
     }
-    s.trim_matches(|c: char| c == ':' || c == '-' || c.is_whitespace()).to_string()
+    s.trim_matches(|c: char| c == ':' || c == '-' || c.is_whitespace())
+        .to_string()
 }
 
 /// A keyword matches when every word of it (≥3 chars, first 5 letters as a
@@ -356,7 +423,12 @@ pub fn qualify(criteria: &QualificationCriteria, texts: &[PublicText]) -> Qualif
         }
         false
     };
-    let matched_exclude: Vec<String> = criteria.exclude.iter().filter(|k| find(k)).cloned().collect();
+    let matched_exclude: Vec<String> = criteria
+        .exclude
+        .iter()
+        .filter(|k| find(k))
+        .cloned()
+        .collect();
     let matched_must: Vec<String> = criteria.must.iter().filter(|k| find(k)).cloned().collect();
     let matched_nice: Vec<String> = criteria.nice.iter().filter(|k| find(k)).cloned().collect();
     let must_part = if criteria.must.is_empty() {
@@ -390,7 +462,11 @@ pub fn qualify(criteria: &QualificationCriteria, texts: &[PublicText]) -> Qualif
     if skipped > 0 {
         parts.push(format!("{skipped} text(s) skipped: sensitive category"));
     }
-    parts.push(if qualified { "qualified".into() } else { format!("below threshold {QUALIFY_THRESHOLD}") });
+    parts.push(if qualified {
+        "qualified".into()
+    } else {
+        format!("below threshold {QUALIFY_THRESHOLD}")
+    });
     QualificationResult {
         score,
         qualified,
@@ -621,17 +697,50 @@ pub fn classify_outreach_reply(text: &str) -> OutreachReplyClass {
     let has = |xs: &[&str]| xs.iter().any(|x| t.contains(x));
     if t == "stop"
         || t == "/stop"
-        || has(&["стоп", "отпиш", "не пишите", "больше не пиш", "unsubscribe", "stop messaging", "don't message", "do not message", "спам"])
+        || has(&[
+            "стоп",
+            "отпиш",
+            "не пишите",
+            "больше не пиш",
+            "unsubscribe",
+            "stop messaging",
+            "don't message",
+            "do not message",
+            "спам",
+        ])
     {
         return OutreachReplyClass::OptOut;
     }
-    if has(&["не интерес", "не нужно", "не надо", "неактуал", "no thanks", "not interested", "no, thanks"]) {
+    if has(&[
+        "не интерес",
+        "не нужно",
+        "не надо",
+        "неактуал",
+        "no thanks",
+        "not interested",
+        "no, thanks",
+    ]) {
         return OutreachReplyClass::NotInterested;
     }
-    if has(&["интерес", "давайте", "хочу", "запиш", "демо", "попроб", "созвон", "interested", "let's", "sign me up", "demo", "trial", "sounds good"]) {
+    if has(&[
+        "интерес",
+        "давайте",
+        "хочу",
+        "запиш",
+        "демо",
+        "попроб",
+        "созвон",
+        "interested",
+        "let's",
+        "sign me up",
+        "demo",
+        "trial",
+        "sounds good",
+    ]) {
         return OutreachReplyClass::Interested;
     }
-    if t.contains('?') || has(&["сколько", "как ", "какая цена", "how ", "what ", "price"]) {
+    if t.contains('?') || has(&["сколько", "как ", "какая цена", "how ", "what ", "price"])
+    {
         return OutreachReplyClass::Question;
     }
     OutreachReplyClass::Neutral
@@ -740,7 +849,9 @@ pub struct OutreachDraft {
 pub fn bot_deep_link(bot_username: &str, payload: &str) -> Result<String, String> {
     if payload.is_empty()
         || payload.len() > 64
-        || !payload.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        || !payload
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
     {
         return Err("deep link payload must be 1..64 chars of [A-Za-z0-9_-]".into());
     }
@@ -807,9 +918,14 @@ mod tests {
 
     #[test]
     fn parses_public_links_only() {
-        assert_eq!(parse_telegram_link("@SaaS_Founders").unwrap().handle, "saas_founders");
         assert_eq!(
-            parse_telegram_link("https://t.me/s/saas_founders/123").unwrap().link,
+            parse_telegram_link("@SaaS_Founders").unwrap().handle,
+            "saas_founders"
+        );
+        assert_eq!(
+            parse_telegram_link("https://t.me/s/saas_founders/123")
+                .unwrap()
+                .link,
             "https://t.me/saas_founders"
         );
         assert!(parse_telegram_link("https://t.me/+AbCdEf").is_err());
@@ -824,7 +940,10 @@ mod tests {
             "Ищем основателей SaaS стартапов, CRM для малого бизнеса. \
              Желательно B2B продажи; не крипта; религиозные взгляды",
         );
-        assert_eq!(c.must, vec!["основателей saas стартапов", "crm для малого бизнеса"]);
+        assert_eq!(
+            c.must,
+            vec!["основателей saas стартапов", "crm для малого бизнеса"]
+        );
         assert_eq!(c.nice, vec!["b2b продажи"]);
         assert_eq!(c.exclude, vec!["крипта"]);
         assert_eq!(c.rejected_sensitive.len(), 1);
@@ -834,18 +953,33 @@ mod tests {
     fn qualification_scores_with_evidence_and_skips_sensitive() {
         let c = parse_criteria("saas, crm. желательно b2b. не крипта");
         let texts = vec![
-            PublicText { text: "Запускаем SaaS, ищем CRM для команды".into(), source: "https://t.me/x/1".into() },
-            PublicText { text: "Моё здоровье важнее, CRM и b2b".into(), source: "https://t.me/x/2".into() },
+            PublicText {
+                text: "Запускаем SaaS, ищем CRM для команды".into(),
+                source: "https://t.me/x/1".into(),
+            },
+            PublicText {
+                text: "Моё здоровье важнее, CRM и b2b".into(),
+                source: "https://t.me/x/2".into(),
+            },
         ];
         let r = qualify(&c, &texts);
         assert_eq!(r.matched_must, vec!["saas", "crm"]);
-        assert!(r.matched_nice.is_empty(), "b2b is only in the sensitive text");
+        assert!(
+            r.matched_nice.is_empty(),
+            "b2b is only in the sensitive text"
+        );
         assert_eq!(r.score, 80);
         assert!(r.qualified);
         assert!(r.evidence.iter().all(|e| e.source == "https://t.me/x/1"));
         assert!(r.explanation.contains("sensitive"));
 
-        let bad = qualify(&c, &[PublicText { text: "saas crm крипта".into(), source: "s".into() }]);
+        let bad = qualify(
+            &c,
+            &[PublicText {
+                text: "saas crm крипта".into(),
+                source: "s".into(),
+            }],
+        );
         assert_eq!(bad.score, 0);
         assert!(!bad.qualified);
     }
@@ -871,30 +1005,58 @@ mod tests {
 
     #[test]
     fn replies_are_classified_opt_out_first() {
-        assert_eq!(classify_outreach_reply("Стоп, интересно но не пишите"), OutreachReplyClass::OptOut);
+        assert_eq!(
+            classify_outreach_reply("Стоп, интересно но не пишите"),
+            OutreachReplyClass::OptOut
+        );
         assert_eq!(classify_outreach_reply("STOP"), OutreachReplyClass::OptOut);
-        assert_eq!(classify_outreach_reply("Интересно, давайте демо"), OutreachReplyClass::Interested);
-        assert_eq!(classify_outreach_reply("Не интересно"), OutreachReplyClass::NotInterested);
-        assert_eq!(classify_outreach_reply("Сколько стоит?"), OutreachReplyClass::Question);
+        assert_eq!(
+            classify_outreach_reply("Интересно, давайте демо"),
+            OutreachReplyClass::Interested
+        );
+        assert_eq!(
+            classify_outreach_reply("Не интересно"),
+            OutreachReplyClass::NotInterested
+        );
+        assert_eq!(
+            classify_outreach_reply("Сколько стоит?"),
+            OutreachReplyClass::Question
+        );
         assert_eq!(classify_outreach_reply("ок"), OutreachReplyClass::Neutral);
     }
 
     #[test]
     fn dedupe_prefers_stable_ids() {
         let c = Uuid::nil();
-        assert_eq!(lead_dedupe_key(c, Some(5), Some("x"), "l"), format!("{c}:tg:5"));
-        assert_eq!(lead_dedupe_key(c, None, Some("@Bob_Name"), "l"), format!("{c}:u:bob_name"));
+        assert_eq!(
+            lead_dedupe_key(c, Some(5), Some("x"), "l"),
+            format!("{c}:tg:5")
+        );
+        assert_eq!(
+            lead_dedupe_key(c, None, Some("@Bob_Name"), "l"),
+            format!("{c}:u:bob_name")
+        );
     }
 
     #[test]
     fn deep_link_payload_is_validated() {
-        assert_eq!(bot_deep_link("@my_saas_bot", "c1_demo").unwrap(), "https://t.me/my_saas_bot?start=c1_demo");
+        assert_eq!(
+            bot_deep_link("@my_saas_bot", "c1_demo").unwrap(),
+            "https://t.me/my_saas_bot?start=c1_demo"
+        );
         assert!(bot_deep_link("my_saas_bot", "has space").is_err());
     }
 
     #[test]
     fn metrics_cac() {
-        let m = OutreachMetrics { converted: 2, spend: 30.0, contacted: 4, replies: 3, ..Default::default() }.finish();
+        let m = OutreachMetrics {
+            converted: 2,
+            spend: 30.0,
+            contacted: 4,
+            replies: 3,
+            ..Default::default()
+        }
+        .finish();
         assert_eq!(m.cac, Some(15.0));
         assert_eq!(m.reply_rate, 0.75);
         assert_eq!(OutreachMetrics::default().finish().cac, None);

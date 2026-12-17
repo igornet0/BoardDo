@@ -194,10 +194,17 @@ impl BudgetGuard {
 
     /// Recorded spend for `limit`; `Err` when it can not be established
     /// exactly (unreadable, unpriced calls, unconverted currency).
-    async fn known_spend(&self, limit: &BudgetLimit, since: DateTime<Utc>) -> Result<GoalSpend, String> {
+    async fn known_spend(
+        &self,
+        limit: &BudgetLimit,
+        since: DateTime<Utc>,
+    ) -> Result<GoalSpend, String> {
         let BudgetKey::Goal(goal_id) = limit.key;
         let spend = self.storage.goal_spend(goal_id, since).await.map_err(|e| {
-            format!("budget `{}`: spend could not be read, call refused: {e}", limit.label)
+            format!(
+                "budget `{}`: spend could not be read, call refused: {e}",
+                limit.label
+            )
         })?;
         if spend.unpriced_calls > 0 {
             return Err(format!(
@@ -217,7 +224,12 @@ impl BudgetGuard {
 
     /// Checks every limit with `worst` added; `>` refuses when
     /// `strict`, `>=` otherwise (no headroom left at all).
-    async fn check_limits(&self, limits: &[BudgetLimit], worst: f64, strict: bool) -> Result<(), String> {
+    async fn check_limits(
+        &self,
+        limits: &[BudgetLimit],
+        worst: f64,
+        strict: bool,
+    ) -> Result<(), String> {
         let since = day_start(Utc::now());
         let over = |used: f64, cap: f64| if strict { used > cap } else { used >= cap };
         let mut seen = Vec::new();
@@ -259,9 +271,15 @@ impl BudgetGuard {
         Ok(())
     }
 
-    pub async fn reserve(&self, limits: &[BudgetLimit], worst_usd: f64) -> Result<Reservation, String> {
+    pub async fn reserve(
+        &self,
+        limits: &[BudgetLimit],
+        worst_usd: f64,
+    ) -> Result<Reservation, String> {
         if !worst_usd.is_finite() || worst_usd < 0.0 {
-            return Err(format!("budget: invalid cost estimate {worst_usd}; call refused"));
+            return Err(format!(
+                "budget: invalid cost estimate {worst_usd}; call refused"
+            ));
         }
         let _check = self.check.lock().await;
         self.check_limits(limits, worst_usd, true).await?;
@@ -347,7 +365,10 @@ pub enum Exhausted {
     /// Lifetime cap reached, or spend can not be established.
     Total(String),
     /// Only today's cap is reached; spend may resume at `resume_at`.
-    Daily { reason: String, resume_at: DateTime<Utc> },
+    Daily {
+        reason: String,
+        resume_at: DateTime<Utc>,
+    },
 }
 
 /// `Err` when an active limit has no headroom left.
@@ -367,10 +388,12 @@ pub async fn headroom() -> Result<(), Exhausted> {
         })
         .collect();
     g.headroom(&lifetime).await.map_err(Exhausted::Total)?;
-    g.headroom(&limits).await.map_err(|reason| Exhausted::Daily {
-        reason,
-        resume_at: day_start(Utc::now()) + chrono::Duration::days(1),
-    })
+    g.headroom(&limits)
+        .await
+        .map_err(|reason| Exhausted::Daily {
+            reason,
+            resume_at: day_start(Utc::now()) + chrono::Duration::days(1),
+        })
 }
 
 /// Writes `entry` before returning (budgeted calls), else queues it.
@@ -470,7 +493,13 @@ mod tests {
 
     #[test]
     fn failed_call_without_usage() {
-        let e = chat_entry("anthropic", "claude-sonnet-4-5", None, Duration::ZERO, Some("boom"));
+        let e = chat_entry(
+            "anthropic",
+            "claude-sonnet-4-5",
+            None,
+            Duration::ZERO,
+            Some("boom"),
+        );
         assert!(!e.ok);
         assert_eq!(e.error.as_deref(), Some("boom"));
         assert_eq!(e.cost_usd, Some(0.0));
@@ -479,7 +508,9 @@ mod tests {
 
     mod budget {
         use super::*;
-        use boarddo_shared::v2::{CapabilityBudget, GoalRun, GoalRunStatus, GoalSpec, PolicyBundle};
+        use boarddo_shared::v2::{
+            CapabilityBudget, GoalRun, GoalRunStatus, GoalSpec, PolicyBundle,
+        };
 
         async fn storage() -> Storage {
             let pool = sqlx::sqlite::SqlitePoolOptions::new()
@@ -552,7 +583,9 @@ mod tests {
         }
 
         fn limit(goal_id: Uuid, total: f64, daily: f64) -> Vec<BudgetLimit> {
-            BudgetLimit::for_goal(goal_id, "g", total, daily).into_iter().collect()
+            BudgetLimit::for_goal(goal_id, "g", total, daily)
+                .into_iter()
+                .collect()
         }
 
         #[test]
@@ -583,8 +616,14 @@ mod tests {
             assert!(guard.headroom(&limits).await.is_ok());
 
             spend(&s, r1, Utc::now(), Some(0.2)).await;
-            assert!(guard.headroom(&limits).await.is_err(), "spent == cap leaves no headroom");
-            assert!(guard.reserve(&limits, 0.0).await.is_ok(), "zero-cost call fits exactly");
+            assert!(
+                guard.headroom(&limits).await.is_err(),
+                "spent == cap leaves no headroom"
+            );
+            assert!(
+                guard.reserve(&limits, 0.0).await.is_ok(),
+                "zero-cost call fits exactly"
+            );
         }
 
         #[tokio::test]
@@ -592,7 +631,13 @@ mod tests {
             let s = storage().await;
             let g = goal(&s).await;
             let r = run(&s, g).await;
-            spend(&s, r, day_start(Utc::now()) - chrono::Duration::hours(1), Some(3.0)).await;
+            spend(
+                &s,
+                r,
+                day_start(Utc::now()) - chrono::Duration::hours(1),
+                Some(3.0),
+            )
+            .await;
             spend(&s, r, Utc::now(), Some(0.25)).await;
             let guard = BudgetGuard::new(s.clone());
             // total 10 - 3.25 = 6.75; daily 1 - 0.25 = 0.75 → daily wins.
@@ -602,7 +647,11 @@ mod tests {
             assert!((guard.remaining(&limits).await.unwrap() - 0.25).abs() < 1e-9);
             drop(held);
             spend(&s, r, Utc::now(), Some(5.0)).await;
-            assert_eq!(guard.remaining(&limits).await.unwrap(), 0.0, "never negative");
+            assert_eq!(
+                guard.remaining(&limits).await.unwrap(),
+                0.0,
+                "never negative"
+            );
         }
 
         #[tokio::test]
@@ -621,7 +670,13 @@ mod tests {
             let s = storage().await;
             let g = goal(&s).await;
             let r = run(&s, g).await;
-            spend(&s, r, day_start(Utc::now()) - chrono::Duration::hours(1), Some(5.0)).await;
+            spend(
+                &s,
+                r,
+                day_start(Utc::now()) - chrono::Duration::hours(1),
+                Some(5.0),
+            )
+            .await;
             let guard = BudgetGuard::new(s.clone());
             let limits = limit(g, 0.0, 1.0);
 
@@ -632,7 +687,12 @@ mod tests {
             assert!(guard.reserve(&limits, 0.5).await.is_ok());
         }
 
-        fn external(goal_id: Uuid, amount: f64, currency: &str, at: DateTime<Utc>) -> boarddo_shared::v2::ExternalSpendEntry {
+        fn external(
+            goal_id: Uuid,
+            amount: f64,
+            currency: &str,
+            at: DateTime<Utc>,
+        ) -> boarddo_shared::v2::ExternalSpendEntry {
             boarddo_shared::v2::NewExternalSpend {
                 amount,
                 currency: currency.into(),
@@ -651,17 +711,31 @@ mod tests {
             let r = run(&s, g).await;
             spend(&s, r, Utc::now(), Some(0.2)).await;
             let old = day_start(Utc::now()) - chrono::Duration::hours(1);
-            s.insert_external_spend(&external(g, 0.5, "usd", old)).await.unwrap();
-            s.insert_external_spend(&external(goal(&s).await, 90.0, "USD", Utc::now())).await.unwrap();
+            s.insert_external_spend(&external(g, 0.5, "usd", old))
+                .await
+                .unwrap();
+            s.insert_external_spend(&external(goal(&s).await, 90.0, "USD", Utc::now()))
+                .await
+                .unwrap();
             let guard = BudgetGuard::new(s.clone());
 
-            let err = guard.reserve(&limit(g, 1.0, 0.0), 0.35).await.err().unwrap();
+            let err = guard
+                .reserve(&limit(g, 1.0, 0.0), 0.35)
+                .await
+                .err()
+                .unwrap();
             assert!(err.starts_with("budget `g` exhausted"), "{err}");
             assert!(guard.reserve(&limit(g, 1.0, 0.0), 0.3).await.is_ok());
             // Yesterday's external spend is outside the daily window.
             assert!(guard.reserve(&limit(g, 0.0, 0.3), 0.05).await.is_ok());
-            s.insert_external_spend(&external(g, 0.1, "USD", Utc::now())).await.unwrap();
-            let err = guard.reserve(&limit(g, 0.0, 0.3), 0.01).await.err().unwrap();
+            s.insert_external_spend(&external(g, 0.1, "USD", Utc::now()))
+                .await
+                .unwrap();
+            let err = guard
+                .reserve(&limit(g, 0.0, 0.3), 0.01)
+                .await
+                .err()
+                .unwrap();
             assert!(err.starts_with("daily budget `g` exhausted"), "{err}");
         }
 
@@ -669,9 +743,15 @@ mod tests {
         async fn non_usd_external_spend_blocks_capped_goal() {
             let s = storage().await;
             let g = goal(&s).await;
-            s.insert_external_spend(&external(g, 1000.0, "RUB", Utc::now())).await.unwrap();
+            s.insert_external_spend(&external(g, 1000.0, "RUB", Utc::now()))
+                .await
+                .unwrap();
             let guard = BudgetGuard::new(s);
-            let err = guard.reserve(&limit(g, 100.0, 0.0), 0.0).await.err().unwrap();
+            let err = guard
+                .reserve(&limit(g, 100.0, 0.0), 0.0)
+                .await
+                .err()
+                .unwrap();
             assert!(err.contains("RUB is not converted to USD"), "{err}");
         }
 
@@ -682,7 +762,11 @@ mod tests {
             let r = run(&s, g).await;
             spend(&s, r, Utc::now(), None).await;
             let guard = BudgetGuard::new(s);
-            let err = guard.reserve(&limit(g, 100.0, 0.0), 0.0).await.err().unwrap();
+            let err = guard
+                .reserve(&limit(g, 100.0, 0.0), 0.0)
+                .await
+                .err()
+                .unwrap();
             assert!(err.contains("unknown cost"), "{err}");
         }
 
@@ -694,7 +778,11 @@ mod tests {
                 .await
                 .unwrap();
             let guard = BudgetGuard::new(Storage::from_pool(pool));
-            let err = guard.reserve(&limit(Uuid::now_v7(), 1.0, 0.0), 0.01).await.err().unwrap();
+            let err = guard
+                .reserve(&limit(Uuid::now_v7(), 1.0, 0.0), 0.01)
+                .await
+                .err()
+                .unwrap();
             assert!(err.contains("could not be read"), "{err}");
         }
 
@@ -745,14 +833,19 @@ mod tests {
         #[tokio::test]
         async fn limits_follow_spawned_tasks() {
             assert!(budget_limits().is_empty());
-            assert!(matches!(reserve(1.0).await, Ok(None)), "no limits ⇒ no reservation");
+            assert!(
+                matches!(reserve(1.0).await, Ok(None)),
+                "no limits ⇒ no reservation"
+            );
             assert_eq!(headroom().await, Ok(()));
 
             let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
             let seen = budgeted(limit(a, 1.0, 0.0), async move {
                 budgeted(limit(b, 2.0, 0.0), async {
                     let c = capture();
-                    tokio::spawn(enter(c, async { budget_limits() })).await.unwrap()
+                    tokio::spawn(enter(c, async { budget_limits() }))
+                        .await
+                        .unwrap()
                 })
                 .await
             })

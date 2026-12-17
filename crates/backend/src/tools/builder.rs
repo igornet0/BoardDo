@@ -98,7 +98,9 @@ pub fn default_test_input(req: &CreateToolRequest) -> Value {
 }
 
 pub fn default_output_schema(req: &CreateToolRequest) -> Value {
-    if (req.output_schema.is_null() || req.output_schema.as_object().is_none()) && req.name.contains("statistic") {
+    if (req.output_schema.is_null() || req.output_schema.as_object().is_none())
+        && req.name.contains("statistic")
+    {
         return json!({ "type": "object", "required": ["mean", "median", "stdev"] });
     }
     req.output_schema.clone()
@@ -119,7 +121,11 @@ pub fn test_cases(req: &CreateToolRequest) -> Vec<ToolTestCase> {
     for t in &req.tests {
         cases.push(ToolTestCase {
             input: t.input.clone(),
-            expected_schema: if t.expected_schema.is_null() { schema.clone() } else { t.expected_schema.clone() },
+            expected_schema: if t.expected_schema.is_null() {
+                schema.clone()
+            } else {
+                t.expected_schema.clone()
+            },
             expected: t.expected.clone(),
             source: Some(t.source.clone().unwrap_or_else(|| "user".into())),
         });
@@ -127,7 +133,10 @@ pub fn test_cases(req: &CreateToolRequest) -> Vec<ToolTestCase> {
     cases
 }
 
-pub async fn build_and_test_version(code: String, req: &CreateToolRequest) -> Result<BuildOutcome, String> {
+pub async fn build_and_test_version(
+    code: String,
+    req: &CreateToolRequest,
+) -> Result<BuildOutcome, String> {
     build_with_repairer(code, req, None).await
 }
 
@@ -156,31 +165,42 @@ pub async fn build_with_repairer(
             }
             Err(f) => (f.result.clone(), f),
         };
-        let give_up = |code: String, cases: Vec<ToolTestCase>, history, note: Option<String>| BuildOutcome {
-            code,
-            test_cases: cases,
-            repair_history: history,
-            last_sandbox: last.clone(),
-            activated: false,
-            failure: Some(match note {
-                Some(n) => format!("{} ({n})", failure.reason),
-                None => failure.reason.clone(),
-            }),
-        };
+        let give_up =
+            |code: String, cases: Vec<ToolTestCase>, history, note: Option<String>| BuildOutcome {
+                code,
+                test_cases: cases,
+                repair_history: history,
+                last_sandbox: last.clone(),
+                activated: false,
+                failure: Some(match note {
+                    Some(n) => format!("{} ({n})", failure.reason),
+                    None => failure.reason.clone(),
+                }),
+            };
         if attempt >= MAX_REPAIR_ATTEMPTS {
             return Ok(give_up(code, cases, repair_history, None));
         }
         let (repair, by) = match auto_fix(&code, &failure.result) {
             Some(fixed) => (Ok(Some(Repair::Code(fixed))), "auto"),
             None => match repairer {
-                Some(r) => (r.repair(req, &code, &cases, &failure, attempt + 1).await, "ai"),
+                Some(r) => (
+                    r.repair(req, &code, &cases, &failure, attempt + 1).await,
+                    "ai",
+                ),
                 None => (Ok(None), "none"),
             },
         };
         let repair = match repair {
             Ok(Some(r)) => r,
             Ok(None) => return Ok(give_up(code, cases, repair_history, None)),
-            Err(e) => return Ok(give_up(code, cases, repair_history, Some(format!("repair failed: {e}")))),
+            Err(e) => {
+                return Ok(give_up(
+                    code,
+                    cases,
+                    repair_history,
+                    Some(format!("repair failed: {e}")),
+                ));
+            }
         };
         let mut record = ToolRepairRecord {
             attempt: attempt + 1,
@@ -191,17 +211,35 @@ pub async fn build_with_repairer(
         };
         match repair {
             Repair::Code(fixed) if fixed.trim() != code.trim() => code = fixed,
-            Repair::Code(_) => return Ok(give_up(code, cases, repair_history, Some("the repair returned the same code".into()))),
+            Repair::Code(_) => {
+                return Ok(give_up(
+                    code,
+                    cases,
+                    repair_history,
+                    Some("the repair returned the same code".into()),
+                ));
+            }
             Repair::DropTest { index, reason } => {
                 // Only generated tests may go; the user's examples define correctness.
                 let droppable = failure.case == Some(index)
-                    && cases.get(index).is_some_and(|c| c.source.as_deref() == Some("ai"))
+                    && cases
+                        .get(index)
+                        .is_some_and(|c| c.source.as_deref() == Some("ai"))
                     && cases.len() > 1;
                 if !droppable {
-                    return Ok(give_up(code, cases, repair_history, Some(format!("refused to drop test #{}", index + 1))));
+                    return Ok(give_up(
+                        code,
+                        cases,
+                        repair_history,
+                        Some(format!("refused to drop test #{}", index + 1)),
+                    ));
                 }
                 cases.remove(index);
-                record.error_message = format!("{} → dropped generated test #{}: {reason}", failure.reason, index + 1);
+                record.error_message = format!(
+                    "{} → dropped generated test #{}: {reason}",
+                    failure.reason,
+                    index + 1
+                );
             }
         }
         repair_history.push(record);
@@ -236,7 +274,8 @@ async fn run_round(
     }
     let mut last = None;
     for (i, case) in cases.iter().enumerate() {
-        let result = sandbox::execute_python(code, case.input.clone(), &req.permissions, config).await;
+        let result =
+            sandbox::execute_python(code, case.input.clone(), &req.permissions, config).await;
         let stage = format!("test #{}", i + 1);
         if !result.success {
             let reason = format!(
@@ -244,12 +283,22 @@ async fn run_round(
                 result.error_type.as_deref().unwrap_or("Error"),
                 result.message.as_deref().unwrap_or("failed")
             );
-            return Err(TestFailure { stage, case: Some(i), input: case.input.clone(), result, reason });
+            return Err(TestFailure {
+                stage,
+                case: Some(i),
+                input: case.input.clone(),
+                result,
+                reason,
+            });
         }
         let output = result.output.clone().unwrap_or(Value::Null);
         let mismatch = validate_schema(&output, &case.expected_schema, "output")
             .err()
-            .or_else(|| case.expected.as_ref().and_then(|e| matches_expected(&output, e, "output").err()));
+            .or_else(|| {
+                case.expected
+                    .as_ref()
+                    .and_then(|e| matches_expected(&output, e, "output").err())
+            });
         if let Some(why) = mismatch {
             return Err(TestFailure {
                 stage: stage.clone(),
@@ -267,8 +316,25 @@ async fn run_round(
 /// Deterministic fix: a standard module used without its import.
 fn auto_fix(code: &str, fail: &SandboxResult) -> Option<String> {
     const MODULES: &[&str] = &[
-        "math", "statistics", "re", "json", "datetime", "collections", "itertools", "functools",
-        "decimal", "random", "string", "heapq", "bisect", "csv", "io", "hashlib", "base64", "uuid", "textwrap",
+        "math",
+        "statistics",
+        "re",
+        "json",
+        "datetime",
+        "collections",
+        "itertools",
+        "functools",
+        "decimal",
+        "random",
+        "string",
+        "heapq",
+        "bisect",
+        "csv",
+        "io",
+        "hashlib",
+        "base64",
+        "uuid",
+        "textwrap",
     ];
     if fail.error_type.as_deref() != Some("NameError") {
         return None;
@@ -283,7 +349,9 @@ fn auto_fix(code: &str, fail: &SandboxResult) -> Option<String> {
 
 /// A small JSON-Schema subset: `type`, `required`, `properties`, `items`, `enum`.
 pub fn validate_schema(value: &Value, schema: &Value, path: &str) -> Result<(), String> {
-    let Some(schema) = schema.as_object() else { return Ok(()) };
+    let Some(schema) = schema.as_object() else {
+        return Ok(());
+    };
     if let Some(ty) = schema.get("type") {
         let types: Vec<&str> = match ty {
             Value::String(s) => vec![s.as_str()],
@@ -291,16 +359,28 @@ pub fn validate_schema(value: &Value, schema: &Value, path: &str) -> Result<(), 
             _ => vec![],
         };
         if !types.is_empty() && !types.iter().any(|t| type_matches(value, t)) {
-            return Err(format!("{path} should be {} but is {}", types.join(" | "), type_name(value)));
+            return Err(format!(
+                "{path} should be {} but is {}",
+                types.join(" | "),
+                type_name(value)
+            ));
         }
     }
     if let Some(options) = schema.get("enum").and_then(Value::as_array) {
         if !options.contains(value) {
-            return Err(format!("{path} = {value} is not one of {}", Value::Array(options.clone())));
+            return Err(format!(
+                "{path} = {value} is not one of {}",
+                Value::Array(options.clone())
+            ));
         }
     }
     if let Some(obj) = value.as_object() {
-        for key in schema.get("required").and_then(Value::as_array).into_iter().flatten() {
+        for key in schema
+            .get("required")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             let k = key.as_str().unwrap_or_default();
             if !obj.contains_key(k) {
                 return Err(format!("{path} is missing field `{k}`"));
@@ -313,8 +393,15 @@ pub fn validate_schema(value: &Value, schema: &Value, path: &str) -> Result<(), 
                 }
             }
         }
-    } else if schema.get("required").and_then(Value::as_array).is_some_and(|r| !r.is_empty()) {
-        return Err(format!("{path} should be an object but is {}", type_name(value)));
+    } else if schema
+        .get("required")
+        .and_then(Value::as_array)
+        .is_some_and(|r| !r.is_empty())
+    {
+        return Err(format!(
+            "{path} should be an object but is {}",
+            type_name(value)
+        ));
     }
     if let (Some(items), Some(list)) = (schema.get("items"), value.as_array()) {
         for (i, v) in list.iter().enumerate() {
@@ -353,14 +440,20 @@ pub fn matches_expected(actual: &Value, expected: &Value, path: &str) -> Result<
     match (actual, expected) {
         (Value::Object(a), Value::Object(e)) => {
             for (k, ev) in e {
-                let av = a.get(k).ok_or_else(|| format!("{path} is missing field `{k}`"))?;
+                let av = a
+                    .get(k)
+                    .ok_or_else(|| format!("{path} is missing field `{k}`"))?;
                 matches_expected(av, ev, &format!("{path}.{k}"))?;
             }
             Ok(())
         }
         (Value::Array(a), Value::Array(e)) => {
             if a.len() != e.len() {
-                return Err(format!("{path} has {} items, expected {}", a.len(), e.len()));
+                return Err(format!(
+                    "{path} has {} items, expected {}",
+                    a.len(),
+                    e.len()
+                ));
             }
             for (i, (av, ev)) in a.iter().zip(e).enumerate() {
                 matches_expected(av, ev, &format!("{path}[{i}]"))?;
@@ -368,7 +461,10 @@ pub fn matches_expected(actual: &Value, expected: &Value, path: &str) -> Result<
             Ok(())
         }
         (Value::Number(a), Value::Number(e)) => {
-            let (a, e) = (a.as_f64().unwrap_or(f64::NAN), e.as_f64().unwrap_or(f64::NAN));
+            let (a, e) = (
+                a.as_f64().unwrap_or(f64::NAN),
+                e.as_f64().unwrap_or(f64::NAN),
+            );
             if (a - e).abs() <= 1e-9_f64.max(e.abs() * 1e-9) {
                 Ok(())
             } else {

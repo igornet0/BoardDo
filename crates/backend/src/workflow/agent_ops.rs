@@ -1,8 +1,6 @@
 //! Shared graph-ops + workflow CRUD helpers used by `/api/agent` and Goal Runtime.
 
-use boarddo_shared::v2::{
-    NodeInstance, NodeKind, PlanStep, WorkflowContract, WorkflowPlan,
-};
+use boarddo_shared::v2::{NodeInstance, NodeKind, PlanStep, WorkflowContract, WorkflowPlan};
 use boarddo_shared::{
     AgentGraphOp, AgentWorkflowSnapshot, CreateWorkflowRequest, Edge, Node, Position,
     UpdateWorkflowRequest, ValidateResponse, WorkflowDefinition, WorkflowRecord, WorkflowStatus,
@@ -344,7 +342,10 @@ pub async fn link_workflow(
     run_id: Uuid,
     workflow_id: Uuid,
 ) -> anyhow::Result<()> {
-    state.storage.link_goal_run_workflow(run_id, workflow_id).await
+    state
+        .storage
+        .link_goal_run_workflow(run_id, workflow_id)
+        .await
 }
 
 pub fn definition_from_plan(plan: &WorkflowPlan) -> WorkflowDefinition {

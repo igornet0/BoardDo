@@ -6,7 +6,7 @@
 use serde_json::Value;
 use tglib::bot::{BotClient, BotError};
 
-pub use tglib::bot::{extract_bot_token, BotError as TelegramError};
+pub use tglib::bot::{BotError as TelegramError, extract_bot_token};
 
 pub struct TelegramClient {
     inner: BotClient,

@@ -181,7 +181,10 @@ impl StorageConnectionProvider {
 
         if conn.connection_type == "telegram" {
             if !conn.has_secret {
-                return Ok((false, "telegram connection requires bot_token secret".into()));
+                return Ok((
+                    false,
+                    "telegram connection requires bot_token secret".into(),
+                ));
             }
             match crate::integrations::telegram::TelegramClient::from_resolved(
                 &conn.config,
@@ -260,10 +263,8 @@ impl StorageConnectionProvider {
                     } else if client.token.is_some() {
                         match client.get_authenticated_user().await {
                             Ok(user) => {
-                                let login = user
-                                    .get("login")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("user");
+                                let login =
+                                    user.get("login").and_then(Value::as_str).unwrap_or("user");
                                 Ok((true, format!("github ok (@{login})")))
                             }
                             Err(e) => Ok((false, e)),

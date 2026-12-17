@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use crate::triggers::schedule::{next_run_after, schedules_from_definition};
 
-pub(crate) mod content;
 mod analytics;
+pub(crate) mod content;
 mod custom_tools;
 mod execution_center;
 mod goals;
@@ -20,8 +20,8 @@ mod ledger;
 mod marketing;
 mod notes;
 mod objectives;
-mod sales;
 mod outreach;
+mod sales;
 mod tool_grants;
 mod tool_journal;
 pub use ledger::GoalSpend;

@@ -162,7 +162,10 @@ impl Storage {
     }
 
     /// Newest first.
-    pub async fn list_external_spend(&self, goal_id: Uuid) -> anyhow::Result<Vec<ExternalSpendEntry>> {
+    pub async fn list_external_spend(
+        &self,
+        goal_id: Uuid,
+    ) -> anyhow::Result<Vec<ExternalSpendEntry>> {
         let rows: Vec<(String, String, f64, String, String, String, String, String)> = sqlx::query_as(
             "SELECT id, goal_id, amount, currency, category, description, occurred_at, created_at
              FROM goal_external_spend WHERE goal_id = ? ORDER BY occurred_at DESC, id DESC",
@@ -174,18 +177,20 @@ impl Storage {
             Ok(DateTime::parse_from_rfc3339(v)?.with_timezone(&Utc))
         };
         rows.into_iter()
-            .map(|(id, goal, amount, currency, category, description, occurred, created)| {
-                Ok(ExternalSpendEntry {
-                    id: id.parse()?,
-                    goal_id: goal.parse()?,
-                    amount,
-                    currency,
-                    category,
-                    description,
-                    occurred_at: ts(&occurred)?,
-                    created_at: ts(&created)?,
-                })
-            })
+            .map(
+                |(id, goal, amount, currency, category, description, occurred, created)| {
+                    Ok(ExternalSpendEntry {
+                        id: id.parse()?,
+                        goal_id: goal.parse()?,
+                        amount,
+                        currency,
+                        category,
+                        description,
+                        occurred_at: ts(&occurred)?,
+                        created_at: ts(&created)?,
+                    })
+                },
+            )
             .collect()
     }
 
@@ -326,7 +331,9 @@ mod tests {
         let all = s.list_ledger(&LedgerQuery::default(), None).await.unwrap();
         assert_eq!(all, vec![c.clone(), b.clone(), a.clone()]);
         assert_eq!(
-            s.list_ledger(&LedgerQuery::default(), Some(1)).await.unwrap(),
+            s.list_ledger(&LedgerQuery::default(), Some(1))
+                .await
+                .unwrap(),
             vec![c.clone()]
         );
 

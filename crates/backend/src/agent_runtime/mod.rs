@@ -1,23 +1,23 @@
 //! Goal-driven agent runtime (control plane). SmartDo remains the tool executor.
 
+pub(crate) mod execution;
 mod marketing;
 mod planner;
 mod policy;
 mod supervisor;
 mod tick;
 mod tools;
-pub(crate) mod execution;
 
+pub use marketing::process_inbound;
 pub use supervisor::spawn_arc;
 pub use tick::{execute_approved_tool, resolve_escalation};
-pub use marketing::process_inbound;
 
 #[cfg(test)]
 mod tests;
 
 use boarddo_shared::v2::{
     AutonomyLevel, CampaignBrief, CampaignCreatedResponse, CampaignPlan, CampaignProduct,
-    CreateCampaignRequest, CreateGoalRequest, GoalRun, GoalRunStatus, GoalSpec, GoalRuntimeEvent,
+    CreateCampaignRequest, CreateGoalRequest, GoalRun, GoalRunStatus, GoalRuntimeEvent, GoalSpec,
     default_growth_strategy,
 };
 use chrono::{Duration, Utc};
@@ -408,7 +408,11 @@ pub async fn stop_run(state: &SharedState, run: &mut GoalRun) -> anyhow::Result<
     Ok(())
 }
 
-pub async fn record_lead(state: &SharedState, spec: &GoalSpec, delta: f64) -> anyhow::Result<GoalRun> {
+pub async fn record_lead(
+    state: &SharedState,
+    spec: &GoalSpec,
+    delta: f64,
+) -> anyhow::Result<GoalRun> {
     let mut run = state
         .storage
         .latest_run_for_goal(spec.id)

@@ -53,18 +53,33 @@ pub async fn start(
                 return Err(format!("item `{item_id}` not found"));
             };
             if !o.is_leaf(item_id) {
-                return Err(tr(o, "Пункт состоит из подпунктов — запустите их", "Item has sub-items — run those instead"));
+                return Err(tr(
+                    o,
+                    "Пункт состоит из подпунктов — запустите их",
+                    "Item has sub-items — run those instead",
+                ));
             }
             if item.status == ObjectiveItemStatus::Running {
                 return Err(tr(o, "Пункт уже выполняется", "Item is already running"));
             }
         } else if o.items.is_empty() {
-            return Err(tr(o, "В цели нет пунктов — заполните её через ИИ или добавьте вручную", "Objective has no items — fill it with AI or add them manually"));
+            return Err(tr(
+                o,
+                "В цели нет пунктов — заполните её через ИИ или добавьте вручную",
+                "Objective has no items — fill it with AI or add them manually",
+            ));
         }
 
-        let leaves: Vec<String> = o.items.iter().map(|i| i.id.clone()).filter(|id| o.is_leaf(id)).collect();
+        let leaves: Vec<String> = o
+            .items
+            .iter()
+            .map(|i| i.id.clone())
+            .filter(|id| o.is_leaf(id))
+            .collect();
         for leaf in leaves {
-            let Some(item) = o.item_mut(&leaf) else { continue };
+            let Some(item) = o.item_mut(&leaf) else {
+                continue;
+            };
             let selected = only.as_deref() == Some(leaf.as_str());
             let reset = item.status != ObjectiveItemStatus::Running
                 && (selected
@@ -88,7 +103,11 @@ pub async fn start(
             o.started_at = Some(Utc::now());
         }
         let msg = match only.as_deref().and_then(|i| o.item(i)) {
-            Some(item) => format!("{} «{}»", tr(o, "▶ Запуск пункта", "▶ Running item"), item.title),
+            Some(item) => format!(
+                "{} «{}»",
+                tr(o, "▶ Запуск пункта", "▶ Running item"),
+                item.title
+            ),
             None => tr(o, "▶ Запуск цели", "▶ Objective started"),
         };
         o.push_log("info", only.as_deref(), msg);
@@ -115,7 +134,11 @@ pub async fn stop(state: &SharedState, id: Uuid) -> Result<Objective, String> {
     mutate(state, id, |o| {
         if o.status == ObjectiveStatus::Running {
             o.status = ObjectiveStatus::Paused;
-            let msg = tr(o, "⏸ Остановлено пользователем — текущий пункт завершится", "⏸ Stopped by user — the current item will finish");
+            let msg = tr(
+                o,
+                "⏸ Остановлено пользователем — текущий пункт завершится",
+                "⏸ Stopped by user — the current item will finish",
+            );
             o.push_log("warning", None, msg);
         }
         Ok(())
@@ -138,10 +161,10 @@ async fn run_loop(state: &SharedState, id: Uuid, only: Option<String>) {
                 Some(item) if item.status == ObjectiveItemStatus::Pending => Some(item_id),
                 _ => None,
             },
-            None => o
-                .ready_items()
-                .into_iter()
-                .find(|i| o.item(i).is_some_and(|x| x.kind != ObjectiveItemKind::Manual)),
+            None => o.ready_items().into_iter().find(|i| {
+                o.item(i)
+                    .is_some_and(|x| x.kind != ObjectiveItemKind::Manual)
+            }),
         };
 
         let Some(item_id) = next else {
@@ -152,7 +175,9 @@ async fn run_loop(state: &SharedState, id: Uuid, only: Option<String>) {
             return;
         };
 
-        let is_task = o.item(&item_id).is_some_and(|i| i.kind == ObjectiveItemKind::Task);
+        let is_task = o
+            .item(&item_id)
+            .is_some_and(|i| i.kind == ObjectiveItemKind::Task);
         let result = if is_task {
             // Hand the work to ProjectHub and move on; the tracker completes it.
             start_task_item(state, id, &item_id).await
@@ -173,7 +198,10 @@ pub async fn start_task_item(state: &SharedState, id: Uuid, item_id: &str) -> Re
         .await
         .map_err(|e| e.to_string())?
         .ok_or("objective not found")?;
-    let item = o.item(item_id).cloned().ok_or_else(|| format!("item `{item_id}` not found"))?;
+    let item = o
+        .item(item_id)
+        .cloned()
+        .ok_or_else(|| format!("item `{item_id}` not found"))?;
     let outcome = create_or_reuse_task(&o, &item).await;
     mutate(state, id, |o| {
         let ru = is_russian(objective_locale(o));
@@ -183,7 +211,9 @@ pub async fn start_task_item(state: &SharedState, id: Uuid, item_id: &str) -> Re
             Ok(task) => {
                 let status = task["status"].as_str().unwrap_or("todo").to_string();
                 item.external_task_id = task["id"].as_str().map(str::to_string);
-                item.external_url = task["link"]["github_issue_url"].as_str().map(str::to_string);
+                item.external_url = task["link"]["github_issue_url"]
+                    .as_str()
+                    .map(str::to_string);
                 item.started_at.get_or_insert_with(Utc::now);
                 item.error = None;
                 item.status = match status.as_str() {
@@ -193,12 +223,17 @@ pub async fn start_task_item(state: &SharedState, id: Uuid, item_id: &str) -> Re
                 };
                 if item.status.is_settled() {
                     item.finished_at = Some(Utc::now());
-                    item.result.get_or_insert_with(|| crate::projecthub::tracker::done_text(ru, &status));
+                    item.result
+                        .get_or_insert_with(|| crate::projecthub::tracker::done_text(ru, &status));
                 }
                 item.external_status = Some(status);
                 let msg = format!(
                     "{} «{title}»",
-                    if ru { "→ Задача в ProjectHub:" } else { "→ ProjectHub task:" }
+                    if ru {
+                        "→ Задача в ProjectHub:"
+                    } else {
+                        "→ ProjectHub task:"
+                    }
                 );
                 o.push_log("info", Some(item_id), msg);
             }
@@ -216,7 +251,10 @@ pub async fn start_task_item(state: &SharedState, id: Uuid, item_id: &str) -> Re
     outcome.map(|_| ())
 }
 
-async fn create_or_reuse_task(o: &Objective, item: &ObjectiveItem) -> Result<serde_json::Value, String> {
+async fn create_or_reuse_task(
+    o: &Objective,
+    item: &ObjectiveItem,
+) -> Result<serde_json::Value, String> {
     let project = o.project_hub_project_id.clone().ok_or_else(|| {
         tr(
             o,
@@ -302,7 +340,11 @@ pub async fn run_item(state: &SharedState, id: Uuid, item_id: &str) -> Result<()
                 item.error = Some(err.clone());
                 let msg = format!(
                     "{} «{title}»: {err}",
-                    if ru { "Повтор после временной ошибки" } else { "Retrying after a transient error" }
+                    if ru {
+                        "Повтор после временной ошибки"
+                    } else {
+                        "Retrying after a transient error"
+                    }
                 );
                 o.push_log("warning", Some(item_id), msg);
             }
@@ -324,7 +366,11 @@ struct ItemDone {
     result: String,
 }
 
-async fn execute_item(state: &SharedState, o: &Objective, item_id: &str) -> Result<ItemDone, String> {
+async fn execute_item(
+    state: &SharedState,
+    o: &Objective,
+    item_id: &str,
+) -> Result<ItemDone, String> {
     let item = o
         .item(item_id)
         .ok_or_else(|| format!("item `{item_id}` not found"))?
@@ -387,7 +433,12 @@ pub async fn project_context(o: &Objective) -> Option<String> {
     let mut bundle = client.get(&format!("projects/{project}/brdd")).await.ok()?;
     if bundle["exists"] != Value::Bool(true) {
         // First use: analyse the project so items get context.
-        let _ = client.post(&format!("projects/{project}/brdd/refresh"), serde_json::json!({})).await;
+        let _ = client
+            .post(
+                &format!("projects/{project}/brdd/refresh"),
+                serde_json::json!({}),
+            )
+            .await;
         bundle = client.get(&format!("projects/{project}/brdd")).await.ok()?;
     }
     let mut out = String::new();
@@ -411,20 +462,36 @@ pub async fn ensure_scenario(
     item: &ObjectiveItem,
 ) -> Result<WorkflowRecord, String> {
     let existing = match item.workflow_id {
-        Some(wid) => state.storage.get_workflow(wid).await.map_err(|e| e.to_string())?,
+        Some(wid) => state
+            .storage
+            .get_workflow(wid)
+            .await
+            .map_err(|e| e.to_string())?,
         None => None,
     };
 
     if item.kind == ObjectiveItemKind::Workflow {
         return existing.ok_or_else(|| {
-            tr(o, "Для пункта типа «сценарий» выберите сценарий", "Pick a scenario for this item")
+            tr(
+                o,
+                "Для пункта типа «сценарий» выберите сценарий",
+                "Pick a scenario for this item",
+            )
         });
     }
     if item.kind == ObjectiveItemKind::Manual {
-        return Err(tr(o, "Ручной пункт отмечается выполненным вручную", "Manual items are completed by hand"));
+        return Err(tr(
+            o,
+            "Ручной пункт отмечается выполненным вручную",
+            "Manual items are completed by hand",
+        ));
     }
     if item.kind == ObjectiveItemKind::Task {
-        return Err(tr(o, "Пункт «Задача» выполняется в ProjectHub, не сценарием", "Task items run in ProjectHub, not as a scenario"));
+        return Err(tr(
+            o,
+            "Пункт «Задача» выполняется в ProjectHub, не сценарием",
+            "Task items run in ProjectHub, not as a scenario",
+        ));
     }
 
     let llm: ObjectiveLlm = llm::resolve_for(state, o, TaskKind::Generation).await?;
@@ -433,7 +500,13 @@ pub async fn ensure_scenario(
 
     let wf = match existing {
         // Edited on the canvas → the user's version wins.
-        Some(wf) if item.scenario_hash.as_deref() != Some(&scenario::definition_hash(&wf.definition.nodes, &wf.definition.edges)) => {
+        Some(wf)
+            if item.scenario_hash.as_deref()
+                != Some(&scenario::definition_hash(
+                    &wf.definition.nodes,
+                    &wf.definition.edges,
+                )) =>
+        {
             return Ok(wf);
         }
         Some(wf) if item.scenario_hash.as_deref() == Some(fresh_hash.as_str()) => wf,
@@ -473,10 +546,17 @@ pub async fn ensure_scenario(
     Ok(wf)
 }
 
-async fn wait_execution(state: &SharedState, id: Uuid) -> Result<boarddo_shared::Execution, String> {
+async fn wait_execution(
+    state: &SharedState,
+    id: Uuid,
+) -> Result<boarddo_shared::Execution, String> {
     let deadline = tokio::time::Instant::now() + EXECUTION_TIMEOUT;
     loop {
-        if let Some(ex) = state.storage.get_execution(id).await.map_err(|e| e.to_string())?
+        if let Some(ex) = state
+            .storage
+            .get_execution(id)
+            .await
+            .map_err(|e| e.to_string())?
             && matches!(
                 ex.status,
                 ExecutionStatus::Completed | ExecutionStatus::Failed | ExecutionStatus::Cancelled
@@ -485,7 +565,10 @@ async fn wait_execution(state: &SharedState, id: Uuid) -> Result<boarddo_shared:
             return Ok(ex);
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("scenario timed out after {} min", EXECUTION_TIMEOUT.as_secs() / 60));
+            return Err(format!(
+                "scenario timed out after {} min",
+                EXECUTION_TIMEOUT.as_secs() / 60
+            ));
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
@@ -505,8 +588,8 @@ fn is_transient(err: &str) -> bool {
         "connection reset",
         "error sending request",
     ]
-        .iter()
-        .any(|p| e.contains(p))
+    .iter()
+    .any(|p| e.contains(p))
 }
 
 /// Nothing runnable left: wait for manual work, fail, refine, or evaluate and
@@ -528,7 +611,10 @@ async fn finalize(state: &SharedState, id: Uuid) -> bool {
         .filter(|i| i.kind == ObjectiveItemKind::Manual)
         .map(|i| i.title.clone())
         .collect();
-    let failed = leaves.iter().filter(|i| i.status == ObjectiveItemStatus::Failed).count();
+    let failed = leaves
+        .iter()
+        .filter(|i| i.status == ObjectiveItemStatus::Failed)
+        .count();
     let task_waiting: Vec<String> = leaves
         .iter()
         .filter(|i| i.kind == ObjectiveItemKind::Task && i.status == ObjectiveItemStatus::Running)
@@ -556,14 +642,25 @@ async fn finalize(state: &SharedState, id: Uuid) -> bool {
                     o.push_log(
                         "warning",
                         None,
-                        format!("{}: {err}", if ru { "ИИ-оценка недоступна" } else { "AI evaluation unavailable" }),
+                        format!(
+                            "{}: {err}",
+                            if ru {
+                                "ИИ-оценка недоступна"
+                            } else {
+                                "AI evaluation unavailable"
+                            }
+                        ),
                     );
                 }
             }
             o.status = ObjectiveStatus::Done;
             o.finished_at = Some(Utc::now());
             let msg = match o.achieved {
-                Some(false) => tr(o, "■ Все пункты выполнены, но цель не достигнута — см. итог", "■ All items done, but the objective is not met — see summary"),
+                Some(false) => tr(
+                    o,
+                    "■ Все пункты выполнены, но цель не достигнута — см. итог",
+                    "■ All items done, but the objective is not met — see summary",
+                ),
                 _ => tr(o, "★ Цель выполнена", "★ Objective completed"),
             };
             o.push_log("success", None, msg);
@@ -582,7 +679,11 @@ async fn finalize(state: &SharedState, id: Uuid) -> bool {
                     None,
                     format!(
                         "{}: {}",
-                        if ru { "Ждёт ручных пунктов" } else { "Waiting for manual items" },
+                        if ru {
+                            "Ждёт ручных пунктов"
+                        } else {
+                            "Waiting for manual items"
+                        },
                         manual_waiting.join(", ")
                     ),
                 );
@@ -593,7 +694,11 @@ async fn finalize(state: &SharedState, id: Uuid) -> bool {
                     None,
                     format!(
                         "{}: {}",
-                        if ru { "Ждём задачи ProjectHub" } else { "Waiting for ProjectHub tasks" },
+                        if ru {
+                            "Ждём задачи ProjectHub"
+                        } else {
+                            "Waiting for ProjectHub tasks"
+                        },
                         task_waiting.join(", ")
                     ),
                 );
@@ -605,7 +710,9 @@ async fn finalize(state: &SharedState, id: Uuid) -> bool {
                 "error",
                 None,
                 if ru {
-                    format!("Остановлено: пунктов с ошибкой — {failed}. Исправьте и нажмите «Повторить»")
+                    format!(
+                        "Остановлено: пунктов с ошибкой — {failed}. Исправьте и нажмите «Повторить»"
+                    )
                 } else {
                     format!("Stopped: {failed} item(s) failed. Fix them and press Retry")
                 },
@@ -630,7 +737,11 @@ async fn finalize(state: &SharedState, id: Uuid) -> bool {
                     None,
                     format!(
                         "{}: {}",
-                        if ru { "Ждут незавершённых пунктов" } else { "Waiting on unfinished items" },
+                        if ru {
+                            "Ждут незавершённых пунктов"
+                        } else {
+                            "Waiting on unfinished items"
+                        },
                         blocked.join(", ")
                     ),
                 );
@@ -651,7 +762,11 @@ async fn auto_refine(state: &SharedState, id: Uuid, summary: String) -> bool {
         o.refine_rounds += 1;
         let msg = format!(
             "{} {}/{}",
-            tr(o, "✦ Цель не достигнута — доработка, раунд", "✦ Not achieved — refining, round"),
+            tr(
+                o,
+                "✦ Цель не достигнута — доработка, раунд",
+                "✦ Not achieved — refining, round"
+            ),
             o.refine_rounds,
             o.auto_refine
         );
@@ -676,7 +791,10 @@ async fn auto_refine(state: &SharedState, id: Uuid, summary: String) -> bool {
         Ok(_) => return false,
         Err(err) => {
             let _ = mutate(state, id, |o| {
-                let msg = format!("{}: {err}", tr(o, "Доработка не удалась", "Refinement failed"));
+                let msg = format!(
+                    "{}: {err}",
+                    tr(o, "Доработка не удалась", "Refinement failed")
+                );
                 o.push_log("warning", None, msg);
                 Ok(())
             })
@@ -706,7 +824,10 @@ async fn evaluate(state: &SharedState, o: &Objective) -> Result<(bool, String), 
         }
         let body = match item.status {
             ObjectiveItemStatus::Skipped => "(skipped)".to_string(),
-            _ => scenario::truncate(item.result.as_deref().unwrap_or("—"), scenario::ITEM_RESULT_LIMIT),
+            _ => scenario::truncate(
+                item.result.as_deref().unwrap_or("—"),
+                scenario::ITEM_RESULT_LIMIT,
+            ),
         };
         results.push_str(&format!(
             "### {} {}\n{}\n\n",
@@ -719,9 +840,17 @@ async fn evaluate(state: &SharedState, o: &Objective) -> Result<(bool, String), 
         "You review whether an objective was achieved from its item results. {} \
          Return ONLY JSON: {{\"achieved\": true|false, \"summary\": \"markdown: what was produced, \
          which success criteria are met or not (one line each), key numbers\", \"next_steps\": [\"…\"]}}",
-        if ru { "Пиши на русском." } else { "Write in English." }
+        if ru {
+            "Пиши на русском."
+        } else {
+            "Write in English."
+        }
     );
-    let user = format!("{}\n\n## Item results\n{}", scenario::objective_brief(o), results);
+    let user = format!(
+        "{}\n\n## Item results\n{}",
+        scenario::objective_brief(o),
+        results
+    );
     let raw = llm.chat(&system, &user, 0.2, 16_000, 300_000).await?;
     let v = extract_json_object(&raw).ok_or_else(|| "evaluation is not JSON".to_string())?;
     let achieved = v.get("achieved").and_then(Value::as_bool).unwrap_or(true);
@@ -734,7 +863,11 @@ async fn evaluate(state: &SharedState, o: &Objective) -> Result<(bool, String), 
     if let Some(steps) = v.get("next_steps").and_then(Value::as_array) {
         let steps: Vec<&str> = steps.iter().filter_map(Value::as_str).collect();
         if !steps.is_empty() {
-            summary.push_str(if ru { "\n\n**Дальше:**\n" } else { "\n\n**Next steps:**\n" });
+            summary.push_str(if ru {
+                "\n\n**Дальше:**\n"
+            } else {
+                "\n\n**Next steps:**\n"
+            });
             for s in steps {
                 summary.push_str(&format!("- {s}\n"));
             }

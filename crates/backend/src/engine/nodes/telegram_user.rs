@@ -4,12 +4,12 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use boarddo_shared::{Node, type_ids};
+use serde_json::{Value, json};
 use tglib::{
     DeleteMessagesRequest, EditMessageRequest, ForwardMessagesRequest, GetChatMembersRequest,
     TelegramChatMember,
 };
 use tglib::{TelegramAccountId, TelegramChatId, TelegramMessageId};
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::engine::context::ExecutionContext;
@@ -449,7 +449,12 @@ mod tests {
     use super::*;
     use tglib::{TelegramUser, TelegramUserId};
 
-    fn member(name: &str, username: Option<&str>, status: &str, is_bot: bool) -> TelegramChatMember {
+    fn member(
+        name: &str,
+        username: Option<&str>,
+        status: &str,
+        is_bot: bool,
+    ) -> TelegramChatMember {
         TelegramChatMember {
             user: TelegramUser {
                 id: TelegramUserId(1),

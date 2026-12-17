@@ -61,7 +61,8 @@ struct CampaignArgs {
 }
 
 fn parse<T: DeserializeOwned>(config: &Value) -> R<T> {
-    serde_json::from_value(config.clone()).map_err(|e| OutreachError::invalid(format!("bad config: {e}")))
+    serde_json::from_value(config.clone())
+        .map_err(|e| OutreachError::invalid(format!("bad config: {e}")))
 }
 
 fn render(e: OutreachError) -> String {
@@ -79,7 +80,9 @@ async fn qualify(state: &SharedState, args: QualifyArgs) -> R<Value> {
             let leads = state.storage.list_outreach_leads(cid, None).await?;
             let mut results = Vec::new();
             let mut skipped = 0usize;
-            let eligible = leads.into_iter().filter(|l| l.consent != ConsentStatus::OptedOut);
+            let eligible = leads
+                .into_iter()
+                .filter(|l| l.consent != ConsentStatus::OptedOut);
             for l in eligible.take(MAX_QUALIFY_BATCH) {
                 match qualify_lead(state, l.id, AGENT_PRINCIPAL).await {
                     Ok(v) => results.push(v),
@@ -89,9 +92,13 @@ async fn qualify(state: &SharedState, args: QualifyArgs) -> R<Value> {
                     }
                 }
             }
-            Ok(json!({ "campaign_id": cid, "qualified": results.len() - skipped, "failed": skipped, "results": results }))
+            Ok(
+                json!({ "campaign_id": cid, "qualified": results.len() - skipped, "failed": skipped, "results": results }),
+            )
         }
-        _ => Err(OutreachError::invalid("pass exactly one of lead_id or campaign_id")),
+        _ => Err(OutreachError::invalid(
+            "pass exactly one of lead_id or campaign_id",
+        )),
     }
 }
 
@@ -140,7 +147,9 @@ async fn run(state: &SharedState, type_id: &str, config: &Value) -> R<Value> {
             let a: CampaignArgs = parse(config)?;
             metrics(state, a.campaign_id).await
         }
-        other => Err(OutreachError::invalid(format!("unknown outreach tool `{other}`"))),
+        other => Err(OutreachError::invalid(format!(
+            "unknown outreach tool `{other}`"
+        ))),
     }
 }
 
@@ -148,4 +157,3 @@ async fn run(state: &SharedState, type_id: &str, config: &Value) -> R<Value> {
 pub async fn execute(state: &SharedState, type_id: &str, config: &Value) -> Result<Value, String> {
     run(state, type_id, config).await.map_err(render)
 }
-

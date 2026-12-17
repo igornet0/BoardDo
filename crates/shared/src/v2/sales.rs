@@ -382,7 +382,11 @@ impl Deal {
         ev.at = now;
         self.stage = stage;
         self.closed_at = stage.is_closed().then_some(now);
-        self.lost_reason = if stage == DealStage::Lost { ev.note.clone() } else { None };
+        self.lost_reason = if stage == DealStage::Lost {
+            ev.note.clone()
+        } else {
+            None
+        };
         self.updated_at = now;
         Some(ev)
     }
@@ -392,7 +396,10 @@ impl Deal {
         if self.stage != DealStage::Won {
             return 0.0;
         }
-        self.amount - product.map(|p| p.cost * self.quantity as f64).unwrap_or(0.0)
+        self.amount
+            - product
+                .map(|p| p.cost * self.quantity as f64)
+                .unwrap_or(0.0)
     }
 }
 
@@ -411,9 +418,17 @@ pub fn promote_lead_stage(current: LeadStage, deal_stage: DealStage) -> LeadStag
     let target = deal_stage.lead_stage();
     if target == LeadStage::Lost {
         // Losing a deal only marks leads that never went further.
-        return if matches!(current, LeadStage::Converted) { current } else { LeadStage::Lost };
+        return if matches!(current, LeadStage::Converted) {
+            current
+        } else {
+            LeadStage::Lost
+        };
     }
-    if rank(target) > rank(current) { target } else { current }
+    if rank(target) > rank(current) {
+        target
+    } else {
+        current
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -545,7 +560,13 @@ pub fn compute_sales_summary(
     let mut daily: BTreeMap<NaiveDate, DailyPoint> = (0..days)
         .map(|i| {
             let d = start + Duration::days(i as i64);
-            (d, DailyPoint { date: d, ..Default::default() })
+            (
+                d,
+                DailyPoint {
+                    date: d,
+                    ..Default::default()
+                },
+            )
         })
         .collect();
 
@@ -554,7 +575,11 @@ pub fn compute_sales_summary(
         let gp = d.gross_profit(product);
         totals.deals += 1;
 
-        let key = if product.is_some() { d.product_id } else { None };
+        let key = if product.is_some() {
+            d.product_id
+        } else {
+            None
+        };
         let ps = per_product.entry(key).or_insert_with(|| ProductSales {
             product_id: None,
             name: "Без продукта".into(),
@@ -562,11 +587,17 @@ pub fn compute_sales_summary(
         });
         ps.deals += 1;
 
-        let source = if d.source.trim().is_empty() { "manual".to_string() } else { d.source.clone() };
-        let ss = per_source.entry(source.clone()).or_insert_with(|| SourceSales {
-            source,
-            ..Default::default()
-        });
+        let source = if d.source.trim().is_empty() {
+            "manual".to_string()
+        } else {
+            d.source.clone()
+        };
+        let ss = per_source
+            .entry(source.clone())
+            .or_insert_with(|| SourceSales {
+                source,
+                ..Default::default()
+            });
         ss.deals += 1;
 
         let st = per_stage.entry(d.stage).or_insert_with(|| StageStat {
@@ -612,7 +643,11 @@ pub fn compute_sales_summary(
         }
     }
 
-    totals.avg_deal = if totals.won == 0 { 0.0 } else { totals.revenue / totals.won as f64 };
+    totals.avg_deal = if totals.won == 0 {
+        0.0
+    } else {
+        totals.revenue / totals.won as f64
+    };
     totals.win_rate = ratio(totals.won, totals.won + totals.lost);
 
     let mut by_product: Vec<ProductSales> = per_product
@@ -680,7 +715,8 @@ pub fn compute_sales_summary(
         .into_iter()
         .map(|(name, count)| NamedCount { name, count })
         .collect();
-    li.by_source.sort_by(|a, b| b.count.cmp(&a.count).then(a.name.cmp(&b.name)));
+    li.by_source
+        .sort_by(|a, b| b.count.cmp(&a.count).then(a.name.cmp(&b.name)));
 
     let currency = deals
         .first()
@@ -739,10 +775,20 @@ mod tests {
 
     #[test]
     fn product_validation() {
-        assert!(Product::new(ProductInput { name: " ".into(), ..Default::default() }).is_err());
         assert!(
-            Product::new(ProductInput { name: "X".into(), price: -1.0, ..Default::default() })
-                .is_err()
+            Product::new(ProductInput {
+                name: " ".into(),
+                ..Default::default()
+            })
+            .is_err()
+        );
+        assert!(
+            Product::new(ProductInput {
+                name: "X".into(),
+                price: -1.0,
+                ..Default::default()
+            })
+            .is_err()
         );
         let p = product("Курс", 1000.0, 300.0);
         assert_eq!(p.unit_margin(), 700.0);
@@ -770,8 +816,14 @@ mod tests {
 
         // product_id without resolved product → error
         assert!(
-            Deal::new(CreateDealRequest { product_id: Some(p.id), ..Default::default() }, None)
-                .is_err()
+            Deal::new(
+                CreateDealRequest {
+                    product_id: Some(p.id),
+                    ..Default::default()
+                },
+                None
+            )
+            .is_err()
         );
         // no title, no product, no contact → error
         assert!(Deal::new(CreateDealRequest::default(), None).is_err());
@@ -781,12 +833,17 @@ mod tests {
     fn stage_change_logs_event_and_closes() {
         let p = product("Курс", 1000.0, 300.0);
         let mut d = Deal::new(
-            CreateDealRequest { product_id: Some(p.id), ..Default::default() },
+            CreateDealRequest {
+                product_id: Some(p.id),
+                ..Default::default()
+            },
             Some(&p),
         )
         .unwrap();
         assert!(d.change_stage(DealStage::New, None).is_none());
-        let ev = d.change_stage(DealStage::Won, Some("оплачено".into())).unwrap();
+        let ev = d
+            .change_stage(DealStage::Won, Some("оплачено".into()))
+            .unwrap();
         assert_eq!(ev.from_stage, Some(DealStage::New));
         assert_eq!(ev.to_stage, Some(DealStage::Won));
         assert!(d.closed_at.is_some());
@@ -802,8 +859,14 @@ mod tests {
 
     #[test]
     fn lead_promotion_never_demotes() {
-        assert_eq!(promote_lead_stage(LeadStage::Cold, DealStage::New), LeadStage::Qualified);
-        assert_eq!(promote_lead_stage(LeadStage::Qualified, DealStage::Won), LeadStage::Converted);
+        assert_eq!(
+            promote_lead_stage(LeadStage::Cold, DealStage::New),
+            LeadStage::Qualified
+        );
+        assert_eq!(
+            promote_lead_stage(LeadStage::Qualified, DealStage::Won),
+            LeadStage::Converted
+        );
         assert_eq!(
             promote_lead_stage(LeadStage::Converted, DealStage::Lost),
             LeadStage::Converted
@@ -812,7 +875,10 @@ mod tests {
             promote_lead_stage(LeadStage::Converted, DealStage::Proposal),
             LeadStage::Converted
         );
-        assert_eq!(promote_lead_stage(LeadStage::Interested, DealStage::Lost), LeadStage::Lost);
+        assert_eq!(
+            promote_lead_stage(LeadStage::Interested, DealStage::Lost),
+            LeadStage::Lost
+        );
     }
 
     #[test]
@@ -843,7 +909,13 @@ mod tests {
             mk(&a, DealStage::Lost, "site", None),
             mk(&b, DealStage::Proposal, "site", None),
         ];
-        let s = compute_sales_summary(&[a.clone(), b.clone()], &deals, &[l1, l2, sim], 7, Utc::now());
+        let s = compute_sales_summary(
+            &[a.clone(), b.clone()],
+            &deals,
+            &[l1, l2, sim],
+            7,
+            Utc::now(),
+        );
 
         assert_eq!(s.totals.deals, 4);
         assert_eq!(s.totals.won, 2);

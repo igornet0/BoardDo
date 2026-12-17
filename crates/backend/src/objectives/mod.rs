@@ -40,7 +40,11 @@ where
     o.recompute();
     settle_draft_status(&mut o);
     o.updated_at = Utc::now();
-    state.storage.save_objective(&o).await.map_err(|e| e.to_string())?;
+    state
+        .storage
+        .save_objective(&o)
+        .await
+        .map_err(|e| e.to_string())?;
     notify(state, &o, None);
     Ok(o)
 }
@@ -86,7 +90,11 @@ pub async fn create(state: &SharedState, req: CreateObjectiveRequest) -> Result<
     o.push_log("info", None, msg);
     o.normalize();
     settle_draft_status(&mut o);
-    state.storage.save_objective(&o).await.map_err(|e| e.to_string())?;
+    state
+        .storage
+        .save_objective(&o)
+        .await
+        .map_err(|e| e.to_string())?;
     notify(state, &o, None);
     Ok(o)
 }
@@ -185,24 +193,29 @@ pub async fn recover(state: &SharedState) {
     };
     for o in list {
         let interrupted = o.status == ObjectiveStatus::Running
-            || o
-                .items
-                .iter()
-                .any(|i| i.status == ObjectiveItemStatus::Running && i.kind != project_hub_task_kind());
+            || o.items.iter().any(|i| {
+                i.status == ObjectiveItemStatus::Running && i.kind != project_hub_task_kind()
+            });
         if !interrupted {
             continue;
         }
         let _ = mutate(state, o.id, |o| {
             for item in o.items.iter_mut() {
                 // Task items are still tracked in ProjectHub across restarts.
-                if item.status == ObjectiveItemStatus::Running && item.kind != project_hub_task_kind() {
+                if item.status == ObjectiveItemStatus::Running
+                    && item.kind != project_hub_task_kind()
+                {
                     item.reset();
                 }
             }
             if o.status == ObjectiveStatus::Running {
                 o.status = ObjectiveStatus::Paused;
             }
-            let msg = tr(o, "Выполнение прервано перезапуском сервера — нажмите «Продолжить»", "Run interrupted by a server restart — press Continue");
+            let msg = tr(
+                o,
+                "Выполнение прервано перезапуском сервера — нажмите «Продолжить»",
+                "Run interrupted by a server restart — press Continue",
+            );
             o.push_log("warning", None, msg);
             Ok(())
         })
@@ -212,11 +225,20 @@ pub async fn recover(state: &SharedState) {
 
 /// Generated (unedited) scenarios go away with their objective.
 pub async fn delete(state: &SharedState, id: Uuid) -> Result<bool, String> {
-    let Some(o) = state.storage.get_objective(id).await.map_err(|e| e.to_string())? else {
+    let Some(o) = state
+        .storage
+        .get_objective(id)
+        .await
+        .map_err(|e| e.to_string())?
+    else {
         return Ok(false);
     };
     if runner::is_looping(id) && o.status == ObjectiveStatus::Running {
-        return Err(tr(&o, "Сначала остановите цель", "Stop the objective first"));
+        return Err(tr(
+            &o,
+            "Сначала остановите цель",
+            "Stop the objective first",
+        ));
     }
     for item in &o.items {
         let (Some(wid), Some(hash)) = (item.workflow_id, item.scenario_hash.as_deref()) else {
@@ -228,5 +250,9 @@ pub async fn delete(state: &SharedState, id: Uuid) -> Result<bool, String> {
             let _ = state.storage.delete_workflow(wid).await;
         }
     }
-    state.storage.delete_objective(id).await.map_err(|e| e.to_string())
+    state
+        .storage
+        .delete_objective(id)
+        .await
+        .map_err(|e| e.to_string())
 }

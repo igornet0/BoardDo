@@ -20,7 +20,12 @@ pub async fn stop() -> Json<Value> {
 /// pass a captcha by hand. The headless browser is stopped first (the two must not share
 /// the profile at once); the cookies the window leaves behind serve the next renders.
 pub async fn solve(Json(body): Json<Value>) -> Json<Value> {
-    let url = body.get("url").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let url = body
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Json(json!({ "ok": false, "error": "url must be http(s)" }));
     }

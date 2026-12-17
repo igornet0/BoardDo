@@ -136,7 +136,10 @@ impl FeedQuery {
         if self.run_id.is_some()
             && !matches!(
                 source,
-                FeedSource::Goal | FeedSource::Approval | FeedSource::ToolCall | FeedSource::ModelCall
+                FeedSource::Goal
+                    | FeedSource::Approval
+                    | FeedSource::ToolCall
+                    | FeedSource::ModelCall
             )
         {
             return false;
@@ -219,8 +222,22 @@ pub fn workflow_level(status: &str) -> FeedLevel {
 /// Goal audit kind → level. Unknown kinds are informational.
 pub fn goal_audit_level(kind: &str, message: Option<&str>) -> FeedLevel {
     let k = kind.to_ascii_lowercase();
-    let errorish = ["error", "fail", "exhausted", "replan.stop", "escalation.stop"];
-    let warnish = ["deny", "denied", "escalation", "replan", "approval", "paused", "limit"];
+    let errorish = [
+        "error",
+        "fail",
+        "exhausted",
+        "replan.stop",
+        "escalation.stop",
+    ];
+    let warnish = [
+        "deny",
+        "denied",
+        "escalation",
+        "replan",
+        "approval",
+        "paused",
+        "limit",
+    ];
     if errorish.iter().any(|w| k.contains(w)) {
         FeedLevel::Error
     } else if warnish.iter().any(|w| k.contains(w)) {
@@ -414,7 +431,11 @@ mod tests {
             before: Some(Utc.timestamp_opt(1_700_000_005, 0).unwrap()),
             ..Default::default()
         };
-        let ids: Vec<_> = merge_feed(parts, &q).items.into_iter().map(|i| i.id).collect();
+        let ids: Vec<_> = merge_feed(parts, &q)
+            .items
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
         assert_eq!(ids, ["a"]);
     }
 
@@ -439,7 +460,11 @@ mod tests {
             run_id: Some(Uuid::nil()),
             ..Default::default()
         };
-        let ids: Vec<_> = merge_feed(parts, &q).items.into_iter().map(|i| i.id).collect();
+        let ids: Vec<_> = merge_feed(parts, &q)
+            .items
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
         assert_eq!(ids, ["g"]);
     }
 
@@ -455,7 +480,14 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(q.effective_limit(), FEED_MAX_LIMIT);
-        assert_eq!(FeedQuery { limit: Some(0), ..Default::default() }.effective_limit(), 1);
+        assert_eq!(
+            FeedQuery {
+                limit: Some(0),
+                ..Default::default()
+            }
+            .effective_limit(),
+            1
+        );
     }
 
     #[test]
@@ -468,7 +500,10 @@ mod tests {
             ],
             vec![item("b1", FeedSource::Workflow, 3, FeedLevel::Error)],
         ];
-        let q = FeedQuery { limit: Some(10), ..Default::default() };
+        let q = FeedQuery {
+            limit: Some(10),
+            ..Default::default()
+        };
         let h = Utc.timestamp_opt(1_700_000_005, 0).unwrap();
         let page = merge_feed_bounded(parts, &q, Some(h));
         let ids: Vec<_> = page.items.iter().map(|i| i.id.as_str()).collect();
@@ -494,7 +529,10 @@ mod tests {
         assert_eq!(goal_audit_level("escalation", None), FeedLevel::Warning);
         assert_eq!(goal_audit_level("risk.deny", None), FeedLevel::Warning);
         assert_eq!(goal_audit_level("think", None), FeedLevel::Info);
-        assert_eq!(goal_audit_level("act", Some("error: boom")), FeedLevel::Error);
+        assert_eq!(
+            goal_audit_level("act", Some("error: boom")),
+            FeedLevel::Error
+        );
         assert_eq!(workflow_level("failed"), FeedLevel::Error);
         assert_eq!(workflow_level("running"), FeedLevel::Info);
         assert_eq!(tool_call_level("failed", false), FeedLevel::Error);

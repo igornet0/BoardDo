@@ -72,11 +72,7 @@ impl GitHubClient {
     }
 
     pub async fn get_repo(&self, owner: &str, repo: &str) -> Result<Value, String> {
-        let path = format!(
-            "/repos/{}/{}",
-            encode_segment(owner),
-            encode_segment(repo)
-        );
+        let path = format!("/repos/{}/{}", encode_segment(owner), encode_segment(repo));
         self.get_json(&path).await
     }
 

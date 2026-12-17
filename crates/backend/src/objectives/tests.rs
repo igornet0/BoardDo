@@ -24,12 +24,21 @@ pub(crate) async fn test_state() -> SharedState {
     let secrets = Arc::new(EncryptedSqliteSecretStore::new(pool.clone(), [7u8; 32]));
     secrets.migrate().await.unwrap();
     let secrets_dyn: Arc<dyn SecretStore> = secrets;
-    let connections = Arc::new(StorageConnectionProvider::new(storage.clone(), secrets_dyn.clone()));
+    let connections = Arc::new(StorageConnectionProvider::new(
+        storage.clone(),
+        secrets_dyn.clone(),
+    ));
     let telegram_store = Arc::new(TelegramSessionStore::new(pool));
     telegram_store.migrate().await.unwrap();
     let data_dir = PathBuf::from(&dir);
     let (telegram, _) = TelegramEngine::with_mock(telegram_store, data_dir.clone());
-    let mut state = AppState::new(storage, secrets_dyn, connections, Arc::new(telegram), data_dir);
+    let mut state = AppState::new(
+        storage,
+        secrets_dyn,
+        connections,
+        Arc::new(telegram),
+        data_dir,
+    );
     state.auth = crate::auth::ApiAuth::empty()
         .with_token(boarddo_shared::v2::OWNER_PRINCIPAL, OWNER_TEST_TOKEN)
         .and_then(|a| a.with_token(boarddo_shared::v2::AGENT_PRINCIPAL, AGENT_TEST_TOKEN))
@@ -51,7 +60,10 @@ pub(crate) fn authed_client(token: &str) -> reqwest::Client {
         reqwest::header::AUTHORIZATION,
         reqwest::header::HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
     );
-    reqwest::Client::builder().default_headers(h).build().unwrap()
+    reqwest::Client::builder()
+        .default_headers(h)
+        .build()
+        .unwrap()
 }
 
 #[derive(Default)]
@@ -75,12 +87,17 @@ async fn mock_claude() -> (String, Arc<Mutex<Seen>>) {
                 let log = log.clone();
                 async move {
                     let system = body["system"].as_str().unwrap_or_default().to_string();
-                    let user = body["messages"][0]["content"].as_str().unwrap_or_default().to_string();
+                    let user = body["messages"][0]["content"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string();
                     let reply = reply_for(&system, &user);
                     {
                         let mut s = log.lock().unwrap();
                         let ok = headers.get("x-api-key").is_some_and(|v| v == "sk-test")
-                            && headers.get("anthropic-version").is_some_and(|v| v == "2023-06-01");
+                            && headers
+                                .get("anthropic-version")
+                                .is_some_and(|v| v == "2023-06-01");
                         s.headers_ok &= ok;
                         s.calls.push((system, user, body.clone()));
                     }
@@ -120,7 +137,8 @@ fn reply_for(system: &str, user: &str) -> String {
         && user.contains("[refine-test]")
         && !user.contains("GAP-CLOSED")
     {
-        return json!({ "achieved": false, "summary": "Не хватает GAP", "next_steps": [] }).to_string();
+        return json!({ "achieved": false, "summary": "Не хватает GAP", "next_steps": [] })
+            .to_string();
     }
     if system.contains("objective planner") {
         if user.contains("Target item to split") {
@@ -173,17 +191,42 @@ pub(crate) async fn serve_api(state: SharedState) -> String {
     format!("http://{addr}/api")
 }
 
-pub(crate) async fn call(client: &reqwest::Client, method: reqwest::Method, url: String, body: Value) -> Value {
-    let resp = client.request(method, &url).json(&body).send().await.unwrap();
+pub(crate) async fn call(
+    client: &reqwest::Client,
+    method: reqwest::Method,
+    url: String,
+    body: Value,
+) -> Value {
+    let resp = client
+        .request(method, &url)
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
     let status = resp.status();
     let text = resp.text().await.unwrap();
     assert!(status.is_success(), "{url} → {status}: {text}");
-    if text.is_empty() { Value::Null } else { serde_json::from_str(&text).unwrap() }
+    if text.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_str(&text).unwrap()
+    }
 }
 
-pub(crate) async fn wait_status(client: &reqwest::Client, api: &str, id: &str, want: &[ObjectiveStatus]) -> Objective {
+pub(crate) async fn wait_status(
+    client: &reqwest::Client,
+    api: &str,
+    id: &str,
+    want: &[ObjectiveStatus],
+) -> Objective {
     for _ in 0..200 {
-        let v = call(client, reqwest::Method::GET, format!("{api}/objectives/{id}"), Value::Null).await;
+        let v = call(
+            client,
+            reqwest::Method::GET,
+            format!("{api}/objectives/{id}"),
+            Value::Null,
+        )
+        .await;
         let o: Objective = serde_json::from_value(v).unwrap();
         if want.contains(&o.status) {
             return o;
@@ -193,7 +236,13 @@ pub(crate) async fn wait_status(client: &reqwest::Client, api: &str, id: &str, w
     panic!("objective never reached {want:?}");
 }
 
-async fn setup() -> (SharedState, reqwest::Client, String, String, Arc<Mutex<Seen>>) {
+async fn setup() -> (
+    SharedState,
+    reqwest::Client,
+    String,
+    String,
+    Arc<Mutex<Seen>>,
+) {
     let state = test_state().await;
     let (claude_url, seen) = mock_claude().await;
     let api = serve_api(state.clone()).await;
@@ -220,7 +269,13 @@ async fn small_objective_is_filled_split_executed_and_evaluated_with_claude() {
     use reqwest::Method;
 
     // Connection test pings Claude through the same client.
-    let test = call(&client, Method::POST, format!("{api}/connections/{conn_id}/test"), json!({})).await;
+    let test = call(
+        &client,
+        Method::POST,
+        format!("{api}/connections/{conn_id}/test"),
+        json!({}),
+    )
+    .await;
     assert_eq!(test["ok"], true, "{test}");
 
     let created = call(
@@ -235,7 +290,11 @@ async fn small_objective_is_filled_split_executed_and_evaluated_with_claude() {
     .await;
     let id = created["id"].as_str().unwrap().to_string();
     assert_eq!(created["status"], "draft");
-    assert_eq!(created["connection_id"], conn_id.as_str(), "Claude picked as default");
+    assert_eq!(
+        created["connection_id"],
+        conn_id.as_str(),
+        "Claude picked as default"
+    );
 
     // 1. AI fills the objective.
     let filled = call(
@@ -268,32 +327,66 @@ async fn small_objective_is_filled_split_executed_and_evaluated_with_claude() {
     assert_eq!(o.progress.total, 3);
 
     // 3. Run: every leaf goes through its own scenario.
-    call(&client, Method::POST, format!("{api}/objectives/{id}/run"), json!({})).await;
-    let done = wait_status(&client, &api, &id, &[ObjectiveStatus::Done, ObjectiveStatus::Failed]).await;
+    call(
+        &client,
+        Method::POST,
+        format!("{api}/objectives/{id}/run"),
+        json!({}),
+    )
+    .await;
+    let done = wait_status(
+        &client,
+        &api,
+        &id,
+        &[ObjectiveStatus::Done, ObjectiveStatus::Failed],
+    )
+    .await;
     assert_eq!(done.status, ObjectiveStatus::Done, "{:#?}", done.log);
     assert_eq!(done.progress.percent, 100.0);
     assert_eq!(done.achieved, Some(true));
     assert!(done.summary.as_deref().unwrap().contains("Зерно"));
     assert!(done.summary.as_deref().unwrap().contains("Проверить домен"));
-    assert_eq!(done.item("i1").unwrap().status, ObjectiveItemStatus::Done, "parent derived");
+    assert_eq!(
+        done.item("i1").unwrap().status,
+        ObjectiveItemStatus::Done,
+        "parent derived"
+    );
 
     for leaf in ["i1.1", "i1.2", "i2"] {
         let item = done.item(leaf).unwrap();
         assert_eq!(item.status, ObjectiveItemStatus::Done);
-        assert!(item.result.as_deref().unwrap().starts_with("RESULT["), "{leaf}: {:?}", item.result);
+        assert!(
+            item.result.as_deref().unwrap().starts_with("RESULT["),
+            "{leaf}: {:?}",
+            item.result
+        );
         let wid = item.workflow_id.expect("scenario generated");
         let wf = state.storage.get_workflow(wid).await.unwrap().unwrap();
         assert!(wf.name.starts_with("🎯 Название для кофейни"));
-        let ex = state.storage.get_execution(item.execution_id.unwrap()).await.unwrap().unwrap();
+        let ex = state
+            .storage
+            .get_execution(item.execution_id.unwrap())
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(ex.status, boarddo_shared::ExecutionStatus::Completed);
         assert_eq!(ex.workflow_id, wid);
     }
-    assert_eq!(done.item("i1.1").unwrap().result.as_deref(), Some("RESULT[1.1 Собрать 10 вариантов (⊂ Придумать варианты)]"));
+    assert_eq!(
+        done.item("i1.1").unwrap().result.as_deref(),
+        Some("RESULT[1.1 Собрать 10 вариантов (⊂ Придумать варианты)]")
+    );
 
     let s = seen.lock().unwrap();
-    assert!(s.headers_ok, "x-api-key / anthropic-version sent on every call");
-    let exec_calls: Vec<&(String, String, Value)> =
-        s.calls.iter().filter(|(sys, _, _)| sys.contains("исполнитель пунктов")).collect();
+    assert!(
+        s.headers_ok,
+        "x-api-key / anthropic-version sent on every call"
+    );
+    let exec_calls: Vec<&(String, String, Value)> = s
+        .calls
+        .iter()
+        .filter(|(sys, _, _)| sys.contains("исполнитель пунктов"))
+        .collect();
     assert_eq!(exec_calls.len(), 3);
     // Later items see earlier results (context chain).
     assert!(exec_calls[2].1.contains("RESULT[1.2 Отсеять занятые"));
@@ -327,11 +420,26 @@ async fn manual_item_pauses_run_and_marking_it_done_resumes() {
     let id = created["id"].as_str().unwrap().to_string();
     assert_eq!(created["status"], "ready");
 
-    call(&client, Method::POST, format!("{api}/objectives/{id}/run"), json!({})).await;
-    let paused = wait_status(&client, &api, &id, &[ObjectiveStatus::Paused, ObjectiveStatus::Failed]).await;
+    call(
+        &client,
+        Method::POST,
+        format!("{api}/objectives/{id}/run"),
+        json!({}),
+    )
+    .await;
+    let paused = wait_status(
+        &client,
+        &api,
+        &id,
+        &[ObjectiveStatus::Paused, ObjectiveStatus::Failed],
+    )
+    .await;
     assert_eq!(paused.status, ObjectiveStatus::Paused, "{:#?}", paused.log);
     assert_eq!(paused.item("i1").unwrap().status, ObjectiveItemStatus::Done);
-    assert_eq!(paused.item("i3").unwrap().status, ObjectiveItemStatus::Pending);
+    assert_eq!(
+        paused.item("i3").unwrap().status,
+        ObjectiveItemStatus::Pending
+    );
 
     call(
         &client,
@@ -340,10 +448,19 @@ async fn manual_item_pauses_run_and_marking_it_done_resumes() {
         json!({ "status": "done", "result": "Team approved" }),
     )
     .await;
-    let done = wait_status(&client, &api, &id, &[ObjectiveStatus::Done, ObjectiveStatus::Failed]).await;
+    let done = wait_status(
+        &client,
+        &api,
+        &id,
+        &[ObjectiveStatus::Done, ObjectiveStatus::Failed],
+    )
+    .await;
     assert_eq!(done.status, ObjectiveStatus::Done, "{:#?}", done.log);
     assert_eq!(done.item("i3").unwrap().status, ObjectiveItemStatus::Done);
-    assert_eq!(done.item("i2").unwrap().result.as_deref(), Some("Team approved"));
+    assert_eq!(
+        done.item("i2").unwrap().result.as_deref(),
+        Some("Team approved")
+    );
 }
 
 #[tokio::test]
@@ -396,12 +513,28 @@ async fn failed_item_stops_run_and_retry_recovers() {
     )
     .await;
     let id = created["id"].as_str().unwrap().to_string();
-    call(&client, Method::POST, format!("{api}/objectives/{id}/run"), json!({})).await;
-    let failed = wait_status(&client, &api, &id, &[ObjectiveStatus::Failed, ObjectiveStatus::Done]).await;
+    call(
+        &client,
+        Method::POST,
+        format!("{api}/objectives/{id}/run"),
+        json!({}),
+    )
+    .await;
+    let failed = wait_status(
+        &client,
+        &api,
+        &id,
+        &[ObjectiveStatus::Failed, ObjectiveStatus::Done],
+    )
+    .await;
     assert_eq!(failed.status, ObjectiveStatus::Failed);
     let item = failed.item("i1").unwrap();
     assert_eq!(item.status, ObjectiveItemStatus::Failed);
-    assert!(item.error.as_deref().unwrap().contains("connection_id"), "{:?}", item.error);
+    assert!(
+        item.error.as_deref().unwrap().contains("connection_id"),
+        "{:?}",
+        item.error
+    );
 
     // Switch the item back to a generated scenario and retry.
     call(
@@ -411,8 +544,20 @@ async fn failed_item_stops_run_and_retry_recovers() {
         json!({ "unlink_workflow": true }),
     )
     .await;
-    call(&client, Method::POST, format!("{api}/objectives/{id}/run"), json!({ "retry_failed": true })).await;
-    let done = wait_status(&client, &api, &id, &[ObjectiveStatus::Done, ObjectiveStatus::Failed]).await;
+    call(
+        &client,
+        Method::POST,
+        format!("{api}/objectives/{id}/run"),
+        json!({ "retry_failed": true }),
+    )
+    .await;
+    let done = wait_status(
+        &client,
+        &api,
+        &id,
+        &[ObjectiveStatus::Done, ObjectiveStatus::Failed],
+    )
+    .await;
     assert_eq!(done.status, ObjectiveStatus::Done, "{:#?}", done.log);
     assert_ne!(done.item("i1").unwrap().workflow_id, Some(wf.id));
 }
@@ -436,8 +581,20 @@ async fn auto_refine_adds_gap_items_until_achieved() {
     let id = created["id"].as_str().unwrap().to_string();
     assert_eq!(created["auto_refine"], 2);
 
-    call(&client, Method::POST, format!("{api}/objectives/{id}/run"), json!({})).await;
-    let done = wait_status(&client, &api, &id, &[ObjectiveStatus::Done, ObjectiveStatus::Failed]).await;
+    call(
+        &client,
+        Method::POST,
+        format!("{api}/objectives/{id}/run"),
+        json!({}),
+    )
+    .await;
+    let done = wait_status(
+        &client,
+        &api,
+        &id,
+        &[ObjectiveStatus::Done, ObjectiveStatus::Failed],
+    )
+    .await;
     assert_eq!(done.status, ObjectiveStatus::Done, "{:#?}", done.log);
     assert_eq!(done.achieved, Some(true));
     assert_eq!(done.refine_rounds, 1, "one round was enough");
@@ -445,7 +602,11 @@ async fn auto_refine_adds_gap_items_until_achieved() {
     let added = done.item("i2").unwrap();
     assert_eq!(added.title, "Закрыть пробел GAP-CLOSED");
     assert_eq!(added.status, ObjectiveItemStatus::Done);
-    assert!(done.log.iter().any(|l| l.message.contains("доработка, раунд 1/2")));
+    assert!(
+        done.log
+            .iter()
+            .any(|l| l.message.contains("доработка, раунд 1/2"))
+    );
 
     // The refine planner saw the failed evaluation and earlier results.
     let s = seen.lock().unwrap();
@@ -474,8 +635,20 @@ async fn manual_refine_reopens_a_done_objective() {
     )
     .await;
     let id = created["id"].as_str().unwrap().to_string();
-    call(&client, Method::POST, format!("{api}/objectives/{id}/run"), json!({})).await;
-    let done = wait_status(&client, &api, &id, &[ObjectiveStatus::Done, ObjectiveStatus::Failed]).await;
+    call(
+        &client,
+        Method::POST,
+        format!("{api}/objectives/{id}/run"),
+        json!({}),
+    )
+    .await;
+    let done = wait_status(
+        &client,
+        &api,
+        &id,
+        &[ObjectiveStatus::Done, ObjectiveStatus::Failed],
+    )
+    .await;
     assert_eq!(done.achieved, Some(false), "auto_refine is off by default");
 
     let refined = call(
@@ -489,7 +662,19 @@ async fn manual_refine_reopens_a_done_objective() {
     assert_eq!(o.status, ObjectiveStatus::Ready);
     assert_eq!(o.item("i2").unwrap().status, ObjectiveItemStatus::Pending);
 
-    call(&client, Method::POST, format!("{api}/objectives/{id}/run"), json!({})).await;
-    let done = wait_status(&client, &api, &id, &[ObjectiveStatus::Done, ObjectiveStatus::Failed]).await;
+    call(
+        &client,
+        Method::POST,
+        format!("{api}/objectives/{id}/run"),
+        json!({}),
+    )
+    .await;
+    let done = wait_status(
+        &client,
+        &api,
+        &id,
+        &[ObjectiveStatus::Done, ObjectiveStatus::Failed],
+    )
+    .await;
     assert_eq!(done.achieved, Some(true), "{:#?}", done.log);
 }

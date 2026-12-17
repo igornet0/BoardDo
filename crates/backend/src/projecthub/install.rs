@@ -16,10 +16,22 @@ const BUILD_TIMEOUT: Duration = Duration::from_secs(60 * 45);
 const SELF_TEST_TIMEOUT: Duration = Duration::from_secs(180);
 use super::detect::BIN_NAME;
 
-pub(super) async fn run(hub: &Arc<ProjectHub>, repo: Option<String>, branch: Option<String>) -> Result<(), String> {
+pub(super) async fn run(
+    hub: &Arc<ProjectHub>,
+    repo: Option<String>,
+    branch: Option<String>,
+) -> Result<(), String> {
     let cfg = hub.config().await;
-    let repo = repo.filter(|r| !r.trim().is_empty()).unwrap_or(cfg.repo.clone()).trim().to_string();
-    let branch = branch.filter(|b| !b.trim().is_empty()).unwrap_or(cfg.branch.clone()).trim().to_string();
+    let repo = repo
+        .filter(|r| !r.trim().is_empty())
+        .unwrap_or(cfg.repo.clone())
+        .trim()
+        .to_string();
+    let branch = branch
+        .filter(|b| !b.trim().is_empty())
+        .unwrap_or(cfg.branch.clone())
+        .trim()
+        .to_string();
     let log = |line: String| {
         hub.with_job(|j| j.line(line));
     };
@@ -28,19 +40,27 @@ pub(super) async fn run(hub: &Arc<ProjectHub>, repo: Option<String>, branch: Opt
     };
 
     // A prebuilt binary skips fetch + build.
-    let prebuilt = std::env::var_os("PROJECTHUB_BIN").map(PathBuf::from).filter(|p| p.is_file());
+    let prebuilt = std::env::var_os("PROJECTHUB_BIN")
+        .map(PathBuf::from)
+        .filter(|p| p.is_file());
     let (source_dir, binary) = if let Some(bin) = prebuilt {
-        log(format!("Using prebuilt binary from PROJECTHUB_BIN: {}", bin.display()));
+        log(format!(
+            "Using prebuilt binary from PROJECTHUB_BIN: {}",
+            bin.display()
+        ));
         (None, bin)
     } else {
         phase("prepare");
-        let cargo = tool_version("cargo", &["--version"]).await
-            .ok_or("`cargo` was not found — install Rust (https://rustup.rs) to build ProjectHub")?;
+        let cargo = tool_version("cargo", &["--version"]).await.ok_or(
+            "`cargo` was not found — install Rust (https://rustup.rs) to build ProjectHub",
+        )?;
         log(format!("cargo: {cargo}"));
 
         phase("fetch");
         let source = fetch(hub, &repo, &branch).await?;
-        let manifest = tokio::fs::read_to_string(source.join("Cargo.toml")).await.unwrap_or_default();
+        let manifest = tokio::fs::read_to_string(source.join("Cargo.toml"))
+            .await
+            .unwrap_or_default();
         if !manifest.contains("apps/server") {
             return Err(format!(
                 "{repo} ({branch}) has no headless server (apps/server). Use a ProjectHub revision with the HTTP API \
@@ -50,14 +70,19 @@ pub(super) async fn run(hub: &Arc<ProjectHub>, repo: Option<String>, branch: Opt
 
         phase("build");
         let target = install_root().join("target");
-        log(format!("Building project-hub-server (release) → {}", target.display()));
+        log(format!(
+            "Building project-hub-server (release) → {}",
+            target.display()
+        ));
         log("First build compiles libgit2/OpenSSL/SQLite and takes a few minutes…".into());
         let mut cmd = Command::new("cargo");
         cmd.args(["build", "--release", "-p", "project-hub-server"])
             .current_dir(&source)
             .env("CARGO_TARGET_DIR", &target)
             .env("CARGO_TERM_COLOR", "never");
-        run_logged(hub, cmd, BUILD_TIMEOUT).await.map_err(|e| format!("build failed: {e}"))?;
+        run_logged(hub, cmd, BUILD_TIMEOUT)
+            .await
+            .map_err(|e| format!("build failed: {e}"))?;
         let bin = target.join("release").join(BIN_NAME);
         if !bin.is_file() {
             return Err(format!("build finished but {} is missing", bin.display()));
@@ -74,7 +99,10 @@ pub(super) async fn run(hub: &Arc<ProjectHub>, repo: Option<String>, branch: Opt
             "  {} {}{}",
             if ok { "✓" } else { "✕" },
             step["name"].as_str().unwrap_or("?"),
-            step["detail"].as_str().map(|d| format!(" — {d}")).unwrap_or_default()
+            step["detail"]
+                .as_str()
+                .map(|d| format!(" — {d}"))
+                .unwrap_or_default()
         ));
     }
     let ok = report["ok"].as_bool().unwrap_or(false);
@@ -123,20 +151,30 @@ async fn fetch(hub: &Arc<ProjectHub>, repo: &str, branch: &str) -> Result<PathBu
         log(format!("Using local checkout {repo}"));
         return Ok(local.to_path_buf());
     }
-    tool_version("git", &["--version"]).await.ok_or("`git` was not found")?;
+    tool_version("git", &["--version"])
+        .await
+        .ok_or("`git` was not found")?;
     let src = install_root().join("src");
     if src.join(".git").is_dir() {
         log(format!("Updating {} ({branch})", src.display()));
         let mut fetch = Command::new("git");
-        fetch.args(["fetch", "--depth", "1", "origin", branch]).current_dir(&src);
+        fetch
+            .args(["fetch", "--depth", "1", "origin", branch])
+            .current_dir(&src);
         run_logged(hub, fetch, Duration::from_secs(600)).await?;
         let mut reset = Command::new("git");
-        reset.args(["reset", "--hard", "FETCH_HEAD"]).current_dir(&src);
+        reset
+            .args(["reset", "--hard", "FETCH_HEAD"])
+            .current_dir(&src);
         run_logged(hub, reset, Duration::from_secs(60)).await?;
     } else {
-        tokio::fs::create_dir_all(install_root()).await.map_err(|e| e.to_string())?;
+        tokio::fs::create_dir_all(install_root())
+            .await
+            .map_err(|e| e.to_string())?;
         if src.exists() {
-            tokio::fs::remove_dir_all(&src).await.map_err(|e| e.to_string())?;
+            tokio::fs::remove_dir_all(&src)
+                .await
+                .map_err(|e| e.to_string())?;
         }
         log(format!("Cloning {repo} ({branch})"));
         let mut clone = Command::new("git");
@@ -165,7 +203,10 @@ pub(super) async fn self_test(binary: &Path) -> Result<Value, String> {
         format!(
             "self-test printed no report (exit {:?}): {}",
             out.status.code(),
-            String::from_utf8_lossy(&out.stderr).chars().take(400).collect::<String>()
+            String::from_utf8_lossy(&out.stderr)
+                .chars()
+                .take(400)
+                .collect::<String>()
         )
     })?;
     serde_json::from_str(&stdout[start..]).map_err(|e| format!("self-test report is not JSON: {e}"))
@@ -179,7 +220,11 @@ async fn tool_version(tool: &str, args: &[&str]) -> Option<String> {
 }
 
 /// Run a command, streaming stdout + stderr lines into the install log.
-async fn run_logged(hub: &Arc<ProjectHub>, mut cmd: Command, timeout: Duration) -> Result<(), String> {
+async fn run_logged(
+    hub: &Arc<ProjectHub>,
+    mut cmd: Command,
+    timeout: Duration,
+) -> Result<(), String> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -161,10 +161,7 @@ fn validate_node_config(node: &Node) -> Vec<String> {
         }
         type_ids::AI_ANALYZE => {
             if cfg.get("prompt").is_none() && cfg.get("text").is_none() {
-                errors.push(format!(
-                    "node `{}`: provide `prompt` or `text`",
-                    node.id
-                ));
+                errors.push(format!("node `{}`: provide `prompt` or `text`", node.id));
             }
         }
         type_ids::TRIGGER_SCHEDULE => {

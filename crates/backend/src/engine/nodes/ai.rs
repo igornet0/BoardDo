@@ -234,10 +234,7 @@ async fn openai_from_ctx_full(
     )
     .map_err(|e| format!("{kind}: {e}"))?;
 
-    Ok((
-        endpoint,
-        resolved.config,
-    ))
+    Ok((endpoint, resolved.config))
 }
 
 pub(super) fn resolve_model(
@@ -434,9 +431,7 @@ impl NodeHandler for AiVideoNode {
             .config
             .get("seconds")
             .and_then(Value::as_u64)
-            .or_else(|| {
-                resolve_string_config(node, ctx, "seconds").and_then(|s| s.parse().ok())
-            });
+            .or_else(|| resolve_string_config(node, ctx, "seconds").and_then(|s| s.parse().ok()));
         let timeout_ms = timeout_ms(node).max(60_000);
         let job = videos_generate(
             &endpoint,

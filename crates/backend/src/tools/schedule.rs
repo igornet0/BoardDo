@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use boarddo_shared::v2::{
-    CreateToolScheduleRequest, SCHEDULE_PRINCIPAL, ToolSchedule, UpdateToolScheduleRequest,
-    next_slot, validate_interval, validate_principal, OWNER_PRINCIPAL,
+    CreateToolScheduleRequest, OWNER_PRINCIPAL, SCHEDULE_PRINCIPAL, ToolSchedule,
+    UpdateToolScheduleRequest, next_slot, validate_interval, validate_principal,
 };
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
@@ -42,7 +42,9 @@ pub async fn create(
     now: DateTime<Utc>,
 ) -> Result<ToolSchedule, ToolError> {
     validate_interval(req.interval_secs).map_err(ToolError::Invalid)?;
-    let principal = req.principal.unwrap_or_else(|| SCHEDULE_PRINCIPAL.to_string());
+    let principal = req
+        .principal
+        .unwrap_or_else(|| SCHEDULE_PRINCIPAL.to_string());
     validate_principal(&principal).map_err(ToolError::Invalid)?;
     if principal == OWNER_PRINCIPAL {
         // Unattended runs must go through a grant and its budgets.
@@ -144,36 +146,42 @@ async fn run_slot(
 ) -> Result<SlotOutcome, ToolError> {
     let slot = s.next_run_at;
     let ctx = RunContext::new(s.principal.clone(), Some(slot_key(s.id, slot)));
-    let (success, status, error, execution_id) =
-        match svc.run_tool_as(&s.tool_id.to_string(), s.input.clone(), &ctx).await {
-            Ok(resp) => {
-                let exec = resp
-                    .get("execution_id")
-                    .and_then(Value::as_str)
-                    .and_then(|v| Uuid::parse_str(v).ok());
-                if resp.get("status").and_then(Value::as_str) == Some("success") {
-                    (true, "success".to_string(), None, exec)
-                } else {
-                    let msg = format!(
-                        "{}: {}",
-                        resp.get("error_type").and_then(Value::as_str).unwrap_or("Error"),
-                        resp.get("message").and_then(Value::as_str).unwrap_or("no message")
-                    );
-                    (false, "failed".to_string(), Some(msg), exec)
-                }
+    let (success, status, error, execution_id) = match svc
+        .run_tool_as(&s.tool_id.to_string(), s.input.clone(), &ctx)
+        .await
+    {
+        Ok(resp) => {
+            let exec = resp
+                .get("execution_id")
+                .and_then(Value::as_str)
+                .and_then(|v| Uuid::parse_str(v).ok());
+            if resp.get("status").and_then(Value::as_str) == Some("success") {
+                (true, "success".to_string(), None, exec)
+            } else {
+                let msg = format!(
+                    "{}: {}",
+                    resp.get("error_type")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Error"),
+                    resp.get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("no message")
+                );
+                (false, "failed".to_string(), Some(msg), exec)
             }
-            Err(e) => {
-                let status = match &e {
-                    ToolError::Forbidden(_) => "forbidden",
-                    ToolError::Exhausted(_) => "budget_exhausted",
-                    ToolError::Conflict(_) => "skipped",
-                    ToolError::NotFound(_) => "tool_missing",
-                    ToolError::VersionMissing(_) => "version_missing",
-                    _ => "error",
-                };
-                (false, status.to_string(), Some(e.to_string()), None)
-            }
-        };
+        }
+        Err(e) => {
+            let status = match &e {
+                ToolError::Forbidden(_) => "forbidden",
+                ToolError::Exhausted(_) => "budget_exhausted",
+                ToolError::Conflict(_) => "skipped",
+                ToolError::NotFound(_) => "tool_missing",
+                ToolError::VersionMissing(_) => "version_missing",
+                _ => "error",
+            };
+            (false, status.to_string(), Some(e.to_string()), None)
+        }
+    };
     let finished = Utc::now().max(now);
     let next = next_slot(slot, s.interval_secs, finished);
     let recorded = storage

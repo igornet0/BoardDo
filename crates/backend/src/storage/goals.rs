@@ -1,10 +1,10 @@
 //! Goal / GoalRun / experiments / memory / approvals / audit persistence.
 
+use boarddo_shared::v2::ApprovalDecision;
 use boarddo_shared::v2::{
     AgentApproval, AgentAuditEntry, AgentMemoryEntry, Experiment, ExperimentDecision, GoalRun,
     GoalRunStatus, GoalSpec, PolicyBundle,
 };
-use boarddo_shared::v2::ApprovalDecision;
 use chrono::{DateTime, Utc};
 use serde_json::{Map, Value};
 use sqlx::FromRow;
@@ -459,12 +459,11 @@ impl Storage {
     }
 
     pub async fn list_experiments(&self, run_id: Uuid) -> anyhow::Result<Vec<Experiment>> {
-        let rows: Vec<ExperimentRow> = sqlx::query_as(
-            "SELECT * FROM experiments WHERE run_id = ? ORDER BY number ASC",
-        )
-        .bind(run_id.to_string())
-        .fetch_all(&self.pool)
-        .await?;
+        let rows: Vec<ExperimentRow> =
+            sqlx::query_as("SELECT * FROM experiments WHERE run_id = ? ORDER BY number ASC")
+                .bind(run_id.to_string())
+                .fetch_all(&self.pool)
+                .await?;
         rows.into_iter().map(row_to_experiment).collect()
     }
 
@@ -525,7 +524,11 @@ impl Storage {
         })
     }
 
-    pub async fn get_memory(&self, run_id: Uuid, key: &str) -> anyhow::Result<Option<AgentMemoryEntry>> {
+    pub async fn get_memory(
+        &self,
+        run_id: Uuid,
+        key: &str,
+    ) -> anyhow::Result<Option<AgentMemoryEntry>> {
         let row: Option<MemoryRow> =
             sqlx::query_as("SELECT * FROM agent_memory WHERE run_id = ? AND key = ?")
                 .bind(run_id.to_string())
@@ -536,12 +539,11 @@ impl Storage {
     }
 
     pub async fn list_memory(&self, run_id: Uuid) -> anyhow::Result<Vec<AgentMemoryEntry>> {
-        let rows: Vec<MemoryRow> = sqlx::query_as(
-            "SELECT * FROM agent_memory WHERE run_id = ? ORDER BY created_at DESC",
-        )
-        .bind(run_id.to_string())
-        .fetch_all(&self.pool)
-        .await?;
+        let rows: Vec<MemoryRow> =
+            sqlx::query_as("SELECT * FROM agent_memory WHERE run_id = ? ORDER BY created_at DESC")
+                .bind(run_id.to_string())
+                .fetch_all(&self.pool)
+                .await?;
         rows.into_iter().map(row_to_memory).collect()
     }
 
@@ -571,13 +573,12 @@ impl Storage {
         run_id: Uuid,
         limit: i64,
     ) -> anyhow::Result<Vec<AgentAuditEntry>> {
-        let rows: Vec<AuditRow> = sqlx::query_as(
-            "SELECT * FROM agent_audit WHERE run_id = ? ORDER BY at DESC LIMIT ?",
-        )
-        .bind(run_id.to_string())
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
+        let rows: Vec<AuditRow> =
+            sqlx::query_as("SELECT * FROM agent_audit WHERE run_id = ? ORDER BY at DESC LIMIT ?")
+                .bind(run_id.to_string())
+                .bind(limit)
+                .fetch_all(&self.pool)
+                .await?;
         rows.into_iter().map(row_to_audit).collect()
     }
 
@@ -607,11 +608,10 @@ impl Storage {
     }
 
     pub async fn get_approval(&self, id: Uuid) -> anyhow::Result<Option<AgentApproval>> {
-        let row: Option<ApprovalRow> =
-            sqlx::query_as("SELECT * FROM agent_approvals WHERE id = ?")
-                .bind(id.to_string())
-                .fetch_optional(&self.pool)
-                .await?;
+        let row: Option<ApprovalRow> = sqlx::query_as("SELECT * FROM agent_approvals WHERE id = ?")
+            .bind(id.to_string())
+            .fetch_optional(&self.pool)
+            .await?;
         row.map(row_to_approval).transpose()
     }
 

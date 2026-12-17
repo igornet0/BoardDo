@@ -765,43 +765,81 @@ pub fn score_lead_signals(signals: &[ConversationIntent]) -> (i32, Vec<String>) 
 
 pub fn classify_intent(text: &str) -> ConversationIntent {
     let t = text.to_lowercase();
-    if ["spam", "crypto airdrop", "follow me"].iter().any(|m| t.contains(m)) {
-        return ConversationIntent::Spam;
-    }
-    if ["not interested", "stop", "unsubscribe", "не интересно"].iter().any(|m| t.contains(m))
-    {
-        return ConversationIntent::NotInterested;
-    }
-    if ["how to buy", "purchase", "sign up", "get started", "хочу купить", "оформить"]
+    if ["spam", "crypto airdrop", "follow me"]
         .iter()
         .any(|m| t.contains(m))
     {
+        return ConversationIntent::Spam;
+    }
+    if ["not interested", "stop", "unsubscribe", "не интересно"]
+        .iter()
+        .any(|m| t.contains(m))
+    {
+        return ConversationIntent::NotInterested;
+    }
+    if [
+        "how to buy",
+        "purchase",
+        "sign up",
+        "get started",
+        "хочу купить",
+        "оформить",
+    ]
+    .iter()
+    .any(|m| t.contains(m))
+    {
         return ConversationIntent::Buy;
     }
-    if ["price", "pricing", "cost", "сколько", "цена"].iter().any(|m| t.contains(m)) {
+    if ["price", "pricing", "cost", "сколько", "цена"]
+        .iter()
+        .any(|m| t.contains(m))
+    {
         return ConversationIntent::Pricing;
     }
-    if ["pain", "manual", "waste time", "tedious", "время", "вручную"].iter().any(|m| t.contains(m))
+    if [
+        "pain",
+        "manual",
+        "waste time",
+        "tedious",
+        "время",
+        "вручную",
+    ]
+    .iter()
+    .any(|m| t.contains(m))
     {
         return ConversationIntent::Pain;
     }
-    if ["interested", "demo", "try", "хочу", "интересно", "+1"].iter().any(|m| t.contains(m)) {
+    if ["interested", "demo", "try", "хочу", "интересно", "+1"]
+        .iter()
+        .any(|m| t.contains(m))
+    {
         return ConversationIntent::Interested;
     }
-    if t.contains('?') || ["what", "how", "why", "как", "что"].iter().any(|m| t.contains(m)) {
+    if t.contains('?')
+        || ["what", "how", "why", "как", "что"]
+            .iter()
+            .any(|m| t.contains(m))
+    {
         return ConversationIntent::Question;
     }
     ConversationIntent::Unknown
 }
 
 pub fn stage_from_score(score: i32, intent: ConversationIntent) -> LeadStage {
-    if matches!(intent, ConversationIntent::Spam | ConversationIntent::NotInterested) {
+    if matches!(
+        intent,
+        ConversationIntent::Spam | ConversationIntent::NotInterested
+    ) {
         return LeadStage::Lost;
     }
     if score >= 70 || matches!(intent, ConversationIntent::Buy) {
         return LeadStage::Qualified;
     }
-    if score >= 40 || matches!(intent, ConversationIntent::Interested | ConversationIntent::Pricing)
+    if score >= 40
+        || matches!(
+            intent,
+            ConversationIntent::Interested | ConversationIntent::Pricing
+        )
     {
         return LeadStage::Interested;
     }
@@ -841,7 +879,11 @@ pub fn default_marketing_strategy() -> Map<String, Value> {
 
 pub fn product_from_constraints(constraints: &Value) -> String {
     if let Some(obj) = constraints.get("product") {
-        if let Some(name) = obj.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        if let Some(name) = obj
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
             return name.to_string();
         }
         if let Some(s) = obj.as_str().filter(|s| !s.is_empty()) {
@@ -878,7 +920,11 @@ pub fn product_description_from_constraints(constraints: &Value) -> String {
         .and_then(|p| p.get("description"))
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .or_else(|| constraints.get("product_description").and_then(Value::as_str))
+        .or_else(|| {
+            constraints
+                .get("product_description")
+                .and_then(Value::as_str)
+        })
         .unwrap_or("")
         .to_string()
 }
@@ -958,13 +1004,19 @@ pub fn is_outbound_tool(type_id: &str) -> bool {
 pub fn marketing_capability_for_tool(type_id: &str) -> Option<&'static str> {
     let type_id = super::goal_runtime::resolve_tool_alias(type_id);
     match type_id {
-        "research.search" | "research.fetch" | "research.note" | "research.competitors"
-        | "research.audience" | "research.pains" => Some(super::capability::caps::RESEARCH_WRITE),
+        "research.search"
+        | "research.fetch"
+        | "research.note"
+        | "research.competitors"
+        | "research.audience"
+        | "research.pains" => Some(super::capability::caps::RESEARCH_WRITE),
         "content.create_draft" | "content.rewrite" | "content.variant" | "content.create" => None,
-        "lead.create" | "lead.update" | "lead.score" | "conversation.classify"
-        | "marketing.simulate_inbound" | "analytics.campaign_metrics" => {
-            Some(super::capability::caps::RESEARCH_WRITE)
-        }
+        "lead.create"
+        | "lead.update"
+        | "lead.score"
+        | "conversation.classify"
+        | "marketing.simulate_inbound"
+        | "analytics.campaign_metrics" => Some(super::capability::caps::RESEARCH_WRITE),
         _ => None,
     }
 }

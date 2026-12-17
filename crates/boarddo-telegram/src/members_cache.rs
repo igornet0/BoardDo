@@ -111,8 +111,16 @@ mod tests {
         let hit = cache.get(acc, chat, 3, Duration::from_secs(60)).unwrap();
         assert!(hit.from_cache);
         assert_eq!(hit.response.members.len(), 3);
-        assert!(cache.get(acc, TelegramChatId(-2), 3, Duration::from_secs(60)).is_none());
-        assert!(cache.get(TelegramAccountId::new(), chat, 3, Duration::from_secs(60)).is_none());
+        assert!(
+            cache
+                .get(acc, TelegramChatId(-2), 3, Duration::from_secs(60))
+                .is_none()
+        );
+        assert!(
+            cache
+                .get(TelegramAccountId::new(), chat, 3, Duration::from_secs(60))
+                .is_none()
+        );
     }
 
     #[test]
@@ -121,7 +129,11 @@ mod tests {
         let (acc, chat) = (TelegramAccountId::new(), TelegramChatId(-1));
         cache.put(acc, chat, 200, &response(2, 2));
         std::thread::sleep(Duration::from_millis(5));
-        assert!(cache.get(acc, chat, 200, Duration::from_millis(1)).is_none());
+        assert!(
+            cache
+                .get(acc, chat, 200, Duration::from_millis(1))
+                .is_none()
+        );
     }
 
     #[test]

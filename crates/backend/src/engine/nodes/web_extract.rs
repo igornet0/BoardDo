@@ -12,7 +12,9 @@ use futures::future::join_all;
 use serde_json::{Map, Value, json};
 
 use super::ai::{extract_json_object, openai_from_ctx, resolve_model};
-use super::web::{BrowserExtras, PAGE_TIMEOUT_MS, PageReader, RenderMode, config_u64, urls_from_value};
+use super::web::{
+    BrowserExtras, PAGE_TIMEOUT_MS, PageReader, RenderMode, config_u64, urls_from_value,
+};
 use crate::engine::context::ExecutionContext;
 use crate::engine::registry::{NodeHandler, NodeOutput};
 use crate::integrations::openai::chat_complete;
@@ -114,16 +116,18 @@ impl NodeHandler for WebExtractNode {
                 };
                 let sources = build_sources(&page, budget);
                 let prompt = build_prompt(instruction, schema, &sources, today);
-                let (raw, usage, _) = match chat_complete(
-                    endpoint, model, SYSTEM, &prompt, 0.0, max_tokens, 60_000,
-                )
-                .await
-                {
-                    Ok(r) => r,
-                    Err(e) => {
-                        return (json!({ "url": url, "error": format!("web.extract: {e}") }), Value::Null)
-                    }
-                };
+                let (raw, usage, _) =
+                    match chat_complete(endpoint, model, SYSTEM, &prompt, 0.0, max_tokens, 60_000)
+                        .await
+                    {
+                        Ok(r) => r,
+                        Err(e) => {
+                            return (
+                                json!({ "url": url, "error": format!("web.extract: {e}") }),
+                                Value::Null,
+                            );
+                        }
+                    };
                 let claims = extract_json_object(&raw)
                     .map(|v| v.get("fields").cloned().unwrap_or(v))
                     .unwrap_or(Value::Null);
@@ -179,7 +183,9 @@ pub(crate) fn parse_schema(value: Option<&Value>) -> Vec<(String, String)> {
 /// Numbered sources, most reliable first, within a character budget.
 pub(crate) fn build_sources(page: &Value, budget: usize) -> Vec<Source> {
     let page_url = page["url"].as_str().unwrap_or_default().to_string();
-    let page_hash = page["provenance"]["content_hash"].as_str().map(str::to_string);
+    let page_hash = page["provenance"]["content_hash"]
+        .as_str()
+        .map(str::to_string);
     let render = page["render"].as_str().unwrap_or("http");
     let structured = &page["structured"];
     let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
@@ -189,7 +195,12 @@ pub(crate) fn build_sources(page: &Value, budget: usize) -> Vec<Source> {
         candidates.push(("json_ld".into(), page_url.clone(), page_hash.clone(), item));
     }
     for item in list(&structured["microdata"]) {
-        candidates.push(("microdata".into(), page_url.clone(), page_hash.clone(), item));
+        candidates.push((
+            "microdata".into(),
+            page_url.clone(),
+            page_hash.clone(),
+            item,
+        ));
     }
     for item in list(&structured["embedded_json"]) {
         candidates.push((
@@ -204,14 +215,25 @@ pub(crate) fn build_sources(page: &Value, budget: usize) -> Vec<Source> {
             continue;
         }
         candidates.push((
-            c["source"]["method"].as_str().unwrap_or("network_json").to_string(),
+            c["source"]["method"]
+                .as_str()
+                .unwrap_or("network_json")
+                .to_string(),
             c["url"].as_str().unwrap_or_default().to_string(),
             c["source"]["content_hash"].as_str().map(str::to_string),
             c["json"].clone(),
         ));
     }
-    if structured["meta"].as_object().is_some_and(|m| !m.is_empty()) {
-        candidates.push(("meta".into(), page_url.clone(), page_hash.clone(), structured["meta"].clone()));
+    if structured["meta"]
+        .as_object()
+        .is_some_and(|m| !m.is_empty())
+    {
+        candidates.push((
+            "meta".into(),
+            page_url.clone(),
+            page_hash.clone(),
+            structured["meta"].clone(),
+        ));
     }
     for table in list(&structured["tables"]) {
         candidates.push(("table".into(), page_url.clone(), page_hash.clone(), table));
@@ -266,13 +288,22 @@ pub(crate) fn build_prompt(
     } else {
         schema
             .iter()
-            .map(|(n, d)| if d.is_empty() { format!("- {n}") } else { format!("- {n}: {d}") })
+            .map(|(n, d)| {
+                if d.is_empty() {
+                    format!("- {n}")
+                } else {
+                    format!("- {n}: {d}")
+                }
+            })
             .collect::<Vec<_>>()
             .join("\n")
     };
     let mut out = format!("Task: {instruction}\nToday: {today}\nFields:\n{fields}\n\nSources:\n");
     for s in sources {
-        out.push_str(&format!("[{}] kind={} url={}\n{}\n\n", s.id, s.kind, s.url, s.text));
+        out.push_str(&format!(
+            "[{}] kind={} url={}\n{}\n\n",
+            s.id, s.kind, s.url, s.text
+        ));
     }
     out
 }
@@ -302,7 +333,11 @@ pub(crate) fn verify_page(
         let claim = &claims[&name];
         let value = claim.get("value").cloned().unwrap_or_else(|| {
             // Tolerate `{"field": value}` replies.
-            if claim.is_object() { Value::Null } else { claim.clone() }
+            if claim.is_object() {
+                Value::Null
+            } else {
+                claim.clone()
+            }
         });
         if value.is_null() {
             data.insert(name, Value::Null);
@@ -311,7 +346,9 @@ pub(crate) fn verify_page(
         let source_id = claim["source"].as_str().unwrap_or_default();
         let path = claim["path"].as_str().filter(|p| !p.trim().is_empty());
         let quote = claim["quote"].as_str().filter(|q| !q.trim().is_empty());
-        let source = sources.iter().find(|s| s.id.eq_ignore_ascii_case(source_id.trim()));
+        let source = sources
+            .iter()
+            .find(|s| s.id.eq_ignore_ascii_case(source_id.trim()));
         let verified = source.is_some_and(|s| check_claim(s, &value, path, quote));
 
         if !verified {
@@ -319,7 +356,11 @@ pub(crate) fn verify_page(
         }
         data.insert(
             name.clone(),
-            if verified || !strict { value.clone() } else { Value::Null },
+            if verified || !strict {
+                value.clone()
+            } else {
+                Value::Null
+            },
         );
         let mut src = json!({
             "id": source_id,
@@ -334,7 +375,10 @@ pub(crate) fn verify_page(
         if let Some(q) = quote {
             src["quote"] = json!(q);
         }
-        evidence.insert(name, json!({ "value": value, "verified": verified, "source": src }));
+        evidence.insert(
+            name,
+            json!({ "value": value, "verified": verified, "source": src }),
+        );
     }
 
     json!({
@@ -383,7 +427,10 @@ fn loosely_equal(a: &Value, b: &Value) -> bool {
     if sa == sb {
         return true;
     }
-    match (sa.replace(',', ".").parse::<f64>(), sb.replace(',', ".").parse::<f64>()) {
+    match (
+        sa.replace(',', ".").parse::<f64>(),
+        sb.replace(',', ".").parse::<f64>(),
+    ) {
         (Ok(x), Ok(y)) => (x - y).abs() < 1e-9,
         _ => false,
     }
@@ -451,12 +498,28 @@ mod tests {
         assert_eq!(out["data"]["price"], 999);
         assert_eq!(out["evidence"]["price"]["verified"], true);
         assert_eq!(out["evidence"]["price"]["source"]["method"], "json_ld");
-        assert_eq!(out["evidence"]["price"]["source"]["json_path"], "$.offers.price");
-        assert_eq!(out["evidence"]["stock"]["source"]["url"], "https://shop.test/api/stock");
+        assert_eq!(
+            out["evidence"]["price"]["source"]["json_path"],
+            "$.offers.price"
+        );
+        assert_eq!(
+            out["evidence"]["stock"]["source"]["url"],
+            "https://shop.test/api/stock"
+        );
         assert_eq!(out["evidence"]["availability"]["verified"], true);
-        assert_eq!(out["evidence"]["availability"]["source"]["method"], "http_dom");
-        assert_eq!(out["evidence"]["color"]["verified"], false, "quote not in page");
-        assert_eq!(out["data"]["name"], Value::Null, "schema field without a claim");
+        assert_eq!(
+            out["evidence"]["availability"]["source"]["method"],
+            "http_dom"
+        );
+        assert_eq!(
+            out["evidence"]["color"]["verified"], false,
+            "quote not in page"
+        );
+        assert_eq!(
+            out["data"]["name"],
+            Value::Null,
+            "schema field without a claim"
+        );
         assert_eq!(out["data"]["warranty"], Value::Null);
         assert_eq!(out["unverified"], json!(["color"]));
 
@@ -469,7 +532,8 @@ mod tests {
     fn wrong_path_is_not_verified() {
         let p = page();
         let sources = build_sources(&p, 12_000);
-        let claims = json!({ "price": { "value": 1099, "source": "S1", "path": "$.offers.price" } });
+        let claims =
+            json!({ "price": { "value": 1099, "source": "S1", "path": "$.offers.price" } });
         let out = verify_page(&p, &sources, &claims, &[], false);
         assert_eq!(out["evidence"]["price"]["verified"], false);
     }
@@ -484,7 +548,10 @@ mod tests {
                 ("stock".to_string(), String::new())
             ]
         );
-        assert_eq!(parse_schema(Some(&json!({ "a": "x" }))), vec![("a".into(), "x".into())]);
+        assert_eq!(
+            parse_schema(Some(&json!({ "a": "x" }))),
+            vec![("a".into(), "x".into())]
+        );
         assert!(parse_schema(None).is_empty());
     }
 }

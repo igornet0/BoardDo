@@ -10,7 +10,10 @@ use tglib::{
 pub struct TelegramEventRouter;
 
 impl TelegramEventRouter {
-    pub fn map(account_id: TelegramAccountId, update: TelegramClientUpdate) -> Option<TelegramEvent> {
+    pub fn map(
+        account_id: TelegramAccountId,
+        update: TelegramClientUpdate,
+    ) -> Option<TelegramEvent> {
         let timestamp = Utc::now();
         match update {
             TelegramClientUpdate::MessageReceived {
@@ -63,23 +66,21 @@ impl TelegramEventRouter {
                 title,
                 timestamp: ts,
             })),
-            TelegramClientUpdate::AuthState { status, error } => {
-                Some(TelegramEvent::AuthorizationChanged(
-                    TelegramAuthorizationChanged {
-                        account_id,
-                        status,
-                        error,
-                        timestamp,
-                    },
-                ))
-            }
-            TelegramClientUpdate::ConnectionChanged { connected } => {
-                Some(TelegramEvent::ConnectionChanged(TelegramConnectionChanged {
+            TelegramClientUpdate::AuthState { status, error } => Some(
+                TelegramEvent::AuthorizationChanged(TelegramAuthorizationChanged {
+                    account_id,
+                    status,
+                    error,
+                    timestamp,
+                }),
+            ),
+            TelegramClientUpdate::ConnectionChanged { connected } => Some(
+                TelegramEvent::ConnectionChanged(TelegramConnectionChanged {
                     account_id,
                     connected,
                     timestamp,
-                }))
-            }
+                }),
+            ),
             TelegramClientUpdate::Closed => Some(TelegramEvent::AuthorizationChanged(
                 TelegramAuthorizationChanged {
                     account_id,
@@ -96,7 +97,10 @@ impl TelegramEventRouter {
         event.account_id() == expected
     }
 
-    pub fn chat_updated_placeholder(account_id: TelegramAccountId, chat_id: TelegramChatId) -> TelegramEvent {
+    pub fn chat_updated_placeholder(
+        account_id: TelegramAccountId,
+        chat_id: TelegramChatId,
+    ) -> TelegramEvent {
         TelegramEvent::ChatUpdated(TelegramChatUpdated {
             account_id,
             chat_id,
@@ -118,7 +122,11 @@ impl TelegramEventRouter {
         })
     }
 
-    pub fn message_id_key(account_id: TelegramAccountId, chat_id: TelegramChatId, message_id: TelegramMessageId) -> String {
+    pub fn message_id_key(
+        account_id: TelegramAccountId,
+        chat_id: TelegramChatId,
+        message_id: TelegramMessageId,
+    ) -> String {
         format!("{account_id}|{chat_id}|{message_id}|message_received")
     }
 }

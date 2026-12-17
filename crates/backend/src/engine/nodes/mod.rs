@@ -15,8 +15,8 @@ mod trigger;
 mod web;
 mod web_extract;
 
-pub use alertwim::AlertWimAlertNode;
 pub use ai::{AiAnalyzeNode, AiAudioNode, AiChatNode, AiClassifyNode, AiImageNode, AiVideoNode};
+pub use alertwim::AlertWimAlertNode;
 pub use condition::ConditionNode;
 pub use custom_tool::CustomToolRunNode;
 pub use delay::DelayNode;

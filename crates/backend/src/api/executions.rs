@@ -70,7 +70,10 @@ pub async fn changelog(
         .map_err(internal)?
     {
         Some(log) => Ok(Json(log)),
-        None => Err((StatusCode::NOT_FOUND, "execution changelog not found".into())),
+        None => Err((
+            StatusCode::NOT_FOUND,
+            "execution changelog not found".into(),
+        )),
     }
 }
 

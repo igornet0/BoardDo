@@ -30,15 +30,15 @@ pub fn growth() -> AgentTemplate {
     AgentTemplate {
         id: "growth".into(),
         title: "Growth Agent".into(),
-        description: "Find interested users: research, test channels, adapt. No ad spend."
-            .into(),
+        description: "Find interested users: research, test channels, adapt. No ad spend.".into(),
         agent_type_id: "agent.growth".into(),
         metric: "leads_interested".into(),
         target: 10.0,
-        instructions: "You are BoardDo Growth Agent. Goal: get interested users without spending money. \
+        instructions:
+            "You are BoardDo Growth Agent. Goal: get interested users without spending money. \
 Never spam. Never send duplicate outreach. Prefer public research and content. \
 Telegram outreach requires approval. Record what worked and pivot away from weak hypotheses."
-            .into(),
+                .into(),
         tools: vec![
             tool("web.search", "Web Search"),
             tool("web.open", "Read Page"),
@@ -97,9 +97,10 @@ pub fn research() -> AgentTemplate {
         agent_type_id: "agent.research".into(),
         metric: "sources_reviewed".into(),
         target: 20.0,
-        instructions: "You are BoardDo Research Agent. Gather high-quality sources, extract claims, \
+        instructions:
+            "You are BoardDo Research Agent. Gather high-quality sources, extract claims, \
 note contradictions, and keep a durable research memory. Do not send messages."
-            .into(),
+                .into(),
         tools: vec![
             tool("web.search", "Web Search"),
             tool("web.open", "Read Page"),
@@ -292,11 +293,12 @@ Telegram (approval) → leads → learn. Reuses growth primitives."
         agent_type_id: "agent.marketing".into(),
         metric: "leads_interested".into(),
         target: 10.0,
-        instructions: "You are BoardDo Marketing Agent. Goal: promote the product without ad spend. \
+        instructions:
+            "You are BoardDo Marketing Agent. Goal: promote the product without ad spend. \
 Research audience and pains, create 3 hypotheses, draft Telegram content, wait for approval, \
 publish, engage inbound messages, score leads, attribute to experiments, and update strategy. \
 Never spend money. Never spam. Level-2 autonomy requires approval before Telegram publish."
-            .into(),
+                .into(),
         tools: vec![
             tool("web.search", "Web Search"),
             tool("web.open", "Read Page"),
@@ -453,5 +455,7 @@ pub fn all() -> Vec<AgentTemplate> {
 }
 
 pub fn get(id: &str) -> Option<AgentTemplate> {
-    all().into_iter().find(|t| t.id == id || t.agent_type_id == id)
+    all()
+        .into_iter()
+        .find(|t| t.id == id || t.agent_type_id == id)
 }

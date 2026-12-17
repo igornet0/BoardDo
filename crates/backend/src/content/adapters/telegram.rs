@@ -99,7 +99,12 @@ impl ChannelAdapter for TelegramChannelAdapter {
         let chat_id = ctx
             .chat_id
             .as_deref()
-            .or_else(|| ctx.item.metadata.get("resolved_chat_id").and_then(|v| v.as_str()))
+            .or_else(|| {
+                ctx.item
+                    .metadata
+                    .get("resolved_chat_id")
+                    .and_then(|v| v.as_str())
+            })
             .or_else(|| {
                 ctx.spec
                     .constraints

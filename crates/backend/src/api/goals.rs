@@ -5,12 +5,12 @@ use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
+use boarddo_shared::v2::ApprovalDecision;
 use boarddo_shared::v2::{
     AgentApproval, CampaignCreatedResponse, CampaignPlan, CreateCampaignRequest, CreateGoalRequest,
     GoalDetail, GoalRun, GoalSpec, PlannedToolCall, RecordGoalEventRequest, StartGoalRequest,
     UpdateGoalRequest, templates,
 };
-use boarddo_shared::v2::ApprovalDecision;
 use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -38,7 +38,10 @@ pub fn router() -> Router<SharedState> {
         .route("/goal-runs/{id}/experiments", get(experiments))
         .route("/goal-runs/{id}/memory", get(memory))
         .route("/goal-runs/{id}/marketing", get(marketing_snapshot))
-        .route("/goal-runs/{id}/content-engine", get(content_engine_snapshot))
+        .route(
+            "/goal-runs/{id}/content-engine",
+            get(content_engine_snapshot),
+        )
         .route("/goal-runs/{id}/plan", get(get_run_plan))
         .route("/approvals", get(list_approvals))
         .route("/approvals/{id}/approve", post(approve))
@@ -79,7 +82,11 @@ async fn create_goal(
     Json(req): Json<CreateGoalRequest>,
 ) -> Result<(StatusCode, Json<GoalSpec>), (StatusCode, String)> {
     let spec = agent_runtime::spec_from_request(req);
-    state.storage.insert_goal_spec(&spec).await.map_err(internal)?;
+    state
+        .storage
+        .insert_goal_spec(&spec)
+        .await
+        .map_err(internal)?;
     Ok((StatusCode::CREATED, Json(spec)))
 }
 
@@ -171,7 +178,11 @@ async fn update_goal(
     spec.tick_interval_secs = req.tick_interval_secs.max(5);
     spec.openai_connection_id = req.openai_connection_id;
     spec.updated_at = Utc::now();
-    state.storage.update_goal_spec(&spec).await.map_err(internal)?;
+    state
+        .storage
+        .update_goal_spec(&spec)
+        .await
+        .map_err(internal)?;
     Ok(Json(spec))
 }
 
@@ -292,11 +303,7 @@ async fn activity(
     State(state): State<SharedState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let items = state
-        .storage
-        .list_audit(id, 80)
-        .await
-        .map_err(internal)?;
+    let items = state.storage.list_audit(id, 80).await.map_err(internal)?;
     Ok(Json(json!({ "entries": items })))
 }
 
@@ -412,7 +419,12 @@ pub(crate) async fn resolve_approval(
     }
     a.status = decision;
     a.resolved_at = Some(Utc::now());
-    if !state.storage.resolve_pending_approval(&a).await.map_err(internal)? {
+    if !state
+        .storage
+        .resolve_pending_approval(&a)
+        .await
+        .map_err(internal)?
+    {
         return Err((StatusCode::CONFLICT, "already resolved".into()));
     }
 
@@ -425,8 +437,16 @@ pub(crate) async fn resolve_approval(
 
     if decision == ApprovalDecision::Approved {
         if let (Some(spec), Some(run)) = (
-            state.storage.get_goal_spec(a.goal_id).await.map_err(internal)?,
-            state.storage.get_goal_run(a.run_id).await.map_err(internal)?,
+            state
+                .storage
+                .get_goal_spec(a.goal_id)
+                .await
+                .map_err(internal)?,
+            state
+                .storage
+                .get_goal_run(a.run_id)
+                .await
+                .map_err(internal)?,
         ) {
             let call = PlannedToolCall {
                 id: a
@@ -447,7 +467,8 @@ pub(crate) async fn resolve_approval(
                             .and_then(Value::as_str)
                             .and_then(|s| Uuid::parse_str(s).ok())
                         {
-                            if let Ok(Some(mut draft)) = state.storage.get_content_draft(cid).await {
+                            if let Ok(Some(mut draft)) = state.storage.get_content_draft(cid).await
+                            {
                                 if draft.status
                                     == boarddo_shared::v2::ContentDraftStatus::PendingApproval
                                 {
@@ -455,8 +476,7 @@ pub(crate) async fn resolve_approval(
                                 } else if draft.status
                                     == boarddo_shared::v2::ContentDraftStatus::Draft
                                 {
-                                    draft.status =
-                                        boarddo_shared::v2::ContentDraftStatus::Approved;
+                                    draft.status = boarddo_shared::v2::ContentDraftStatus::Approved;
                                     draft.updated_at = Utc::now();
                                     let _ = state.storage.update_content_draft(&draft).await;
                                 }

@@ -68,7 +68,9 @@ fn required(field: &str, value: &str, max: usize) -> R<String> {
         return Err(OutreachError::invalid(format!("`{field}` is required")));
     }
     if v.chars().count() > max {
-        return Err(OutreachError::invalid(format!("`{field}` is longer than {max} characters")));
+        return Err(OutreachError::invalid(format!(
+            "`{field}` is longer than {max} characters"
+        )));
     }
     Ok(v.to_string())
 }
@@ -79,14 +81,18 @@ fn bot_username(raw: &str) -> R<Option<String>> {
         return Ok(None);
     }
     if !valid_username(&u) {
-        return Err(OutreachError::invalid(format!("`{raw}` is not a valid bot username")));
+        return Err(OutreachError::invalid(format!(
+            "`{raw}` is not a valid bot username"
+        )));
     }
     Ok(Some(u))
 }
 
 fn spend(v: f64) -> R<f64> {
     if !v.is_finite() || v < 0.0 {
-        return Err(OutreachError::invalid("`spend` must be a non-negative number"));
+        return Err(OutreachError::invalid(
+            "`spend` must be a non-negative number",
+        ));
     }
     Ok(v)
 }
@@ -102,7 +108,11 @@ fn criteria_from(text: &str) -> R<boarddo_shared::v2::QualificationCriteria> {
     Ok(c)
 }
 
-pub async fn create_campaign(state: &SharedState, input: CampaignInput, actor: &str) -> R<OutreachCampaign> {
+pub async fn create_campaign(
+    state: &SharedState,
+    input: CampaignInput,
+    actor: &str,
+) -> R<OutreachCampaign> {
     require_owner(actor, "creating a campaign")?;
     let name = required("name", &input.name, MAX_NAME_CHARS)?;
     let product = required("product", &input.product, MAX_TEXT_CHARS)?;
@@ -123,12 +133,16 @@ pub async fn create_campaign(state: &SharedState, input: CampaignInput, actor: &
                 .await?
                 .ok_or_else(|| OutreachError::not_found("goal run", run_id))?;
             if input.goal_id.is_some_and(|g| g != run.goal_id) {
-                return Err(OutreachError::invalid("`goal_id` does not match the goal of `run_id`"));
+                return Err(OutreachError::invalid(
+                    "`goal_id` does not match the goal of `run_id`",
+                ));
             }
             Some(run.goal_id)
         }
         None if input.goal_id.is_some() => {
-            return Err(OutreachError::invalid("`goal_id` needs `run_id` (CRM leads belong to a run)"));
+            return Err(OutreachError::invalid(
+                "`goal_id` needs `run_id` (CRM leads belong to a run)",
+            ));
         }
         None => None,
     };
@@ -150,7 +164,12 @@ pub async fn create_campaign(state: &SharedState, input: CampaignInput, actor: &
     Ok(c)
 }
 
-pub async fn update_campaign(state: &SharedState, id: Uuid, patch: CampaignPatch, actor: &str) -> R<OutreachCampaign> {
+pub async fn update_campaign(
+    state: &SharedState,
+    id: Uuid,
+    patch: CampaignPatch,
+    actor: &str,
+) -> R<OutreachCampaign> {
     require_owner(actor, "editing a campaign")?;
     let mut c = campaign(state, id).await?;
     if let Some(name) = patch.name {
@@ -242,7 +261,10 @@ pub async fn discover_communities(
             .as_deref()
             .map(|t| truncate_chars(t.trim(), MAX_NAME_CHARS))
             .filter(|t| !t.is_empty());
-        let description = item.description.as_deref().map(|d| truncate_chars(d, MAX_TEXT_CHARS));
+        let description = item
+            .description
+            .as_deref()
+            .map(|d| truncate_chars(d, MAX_TEXT_CHARS));
         let text = format!(
             "{} {} {}",
             title.as_deref().unwrap_or(""),
@@ -296,7 +318,11 @@ pub async fn discover_communities(
             by_handle.insert(handle, stored);
         }
     }
-    touched.sort_by(|a, b| b.relevance.partial_cmp(&a.relevance).unwrap_or(std::cmp::Ordering::Equal));
+    touched.sort_by(|a, b| {
+        b.relevance
+            .partial_cmp(&a.relevance)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     Ok(json!({
         "communities": touched,
         "added": added,
@@ -321,7 +347,12 @@ pub struct CommunityPatch {
     pub bot_member: Option<bool>,
 }
 
-pub async fn update_community(state: &SharedState, id: Uuid, patch: CommunityPatch, actor: &str) -> R<OutreachCommunity> {
+pub async fn update_community(
+    state: &SharedState,
+    id: Uuid,
+    patch: CommunityPatch,
+    actor: &str,
+) -> R<OutreachCommunity> {
     require_owner(actor, "editing a community")?;
     let mut x = community(state, id).await?;
     if let Some(t) = patch.title {
@@ -361,13 +392,19 @@ pub fn post_id(campaign_id: Uuid, handle: &str, message_id: i64) -> Uuid {
 
 /// Stores short snippets of public posts as evidence and scores each author.
 /// The content is whatever the caller supplies; nothing is fetched here.
-pub async fn analyze_public_content(state: &SharedState, campaign_id: Uuid, posts: Vec<PostInput>) -> R<Value> {
+pub async fn analyze_public_content(
+    state: &SharedState,
+    campaign_id: Uuid,
+    posts: Vec<PostInput>,
+) -> R<Value> {
     let c = campaign(state, campaign_id).await?;
     if posts.is_empty() {
         return Err(OutreachError::invalid("`posts` is empty"));
     }
     if posts.len() > MAX_POSTS_PER_CALL {
-        return Err(OutreachError::invalid(format!("at most {MAX_POSTS_PER_CALL} posts per call")));
+        return Err(OutreachError::invalid(format!(
+            "at most {MAX_POSTS_PER_CALL} posts per call"
+        )));
     }
     let communities: HashMap<String, OutreachCommunity> = state
         .storage
@@ -379,7 +416,8 @@ pub async fn analyze_public_content(state: &SharedState, campaign_id: Uuid, post
     let (mut stored, mut duplicates) = (0u32, 0u32);
     let mut skipped = Vec::new();
     // author key -> (username, name, best relevance, reasons, lead id)
-    let mut authors: HashMap<String, (Option<String>, String, f64, Vec<String>, Option<Uuid>)> = HashMap::new();
+    let mut authors: HashMap<String, (Option<String>, String, f64, Vec<String>, Option<Uuid>)> =
+        HashMap::new();
     for p in posts {
         let (handle, message_id) = match parse_post_link(&p.source) {
             Ok(v) => v,
@@ -404,7 +442,12 @@ pub async fn analyze_public_content(state: &SharedState, campaign_id: Uuid, post
             skipped.push(json!({ "source": p.source, "reason": "sensitive_content: not stored" }));
             continue;
         }
-        let username = match p.author_username.as_deref().map(normalize_username).filter(|u| !u.is_empty()) {
+        let username = match p
+            .author_username
+            .as_deref()
+            .map(normalize_username)
+            .filter(|u| !u.is_empty())
+        {
             Some(u) if valid_username(&u) => Some(u),
             Some(_) => {
                 skipped.push(json!({ "source": p.source, "reason": "invalid author_username" }));
@@ -442,10 +485,18 @@ pub async fn analyze_public_content(state: &SharedState, campaign_id: Uuid, post
             duplicates += 1;
         }
         let (relevance, reasons) = community_relevance(&c.criteria, &snippet);
-        let key = username.clone().unwrap_or_else(|| format!("name:{author_name}"));
-        let entry = authors
-            .entry(key)
-            .or_insert_with(|| (username.clone(), author_name.clone(), 0.0, Vec::new(), lead_id));
+        let key = username
+            .clone()
+            .unwrap_or_else(|| format!("name:{author_name}"));
+        let entry = authors.entry(key).or_insert_with(|| {
+            (
+                username.clone(),
+                author_name.clone(),
+                0.0,
+                Vec::new(),
+                lead_id,
+            )
+        });
         if relevance > entry.2 {
             entry.2 = relevance;
         }

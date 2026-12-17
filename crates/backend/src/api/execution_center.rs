@@ -86,7 +86,10 @@ fn internal(e: anyhow::Error) -> ApiError {
     (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
 }
 
-async fn feed(State(state): State<SharedState>, Query(p): Query<FeedParams>) -> ApiResult<FeedPage> {
+async fn feed(
+    State(state): State<SharedState>,
+    Query(p): Query<FeedParams>,
+) -> ApiResult<FeedPage> {
     let q = p.query()?;
     let page = state.storage.execution_feed(&q).await.map_err(internal)?;
     Ok(Json(page))
@@ -100,7 +103,9 @@ async fn engine_state(
 ) -> ApiResult<ExecutionCenterState> {
     let hours = p.since_hours.unwrap_or(DEFAULT_STATE_HOURS);
     if !(1..=MAX_STATE_HOURS).contains(&hours) {
-        return Err(bad(format!("since_hours must be within 1..={MAX_STATE_HOURS}")));
+        return Err(bad(format!(
+            "since_hours must be within 1..={MAX_STATE_HOURS}"
+        )));
     }
     let now = Utc::now();
     let s = state
@@ -176,7 +181,13 @@ mod tests {
             );
         }
 
-        let all = call(&c, Method::GET, format!("{api}/execution-center/feed?sources=workflow"), json!(null)).await;
+        let all = call(
+            &c,
+            Method::GET,
+            format!("{api}/execution-center/feed?sources=workflow"),
+            json!(null),
+        )
+        .await;
         let items = all["items"].as_array().unwrap();
         assert_eq!(items.len(), 2, "{all}");
         assert!(items.iter().all(|i| i["source"] == "workflow"));
@@ -195,7 +206,13 @@ mod tests {
         assert!(errs.iter().all(|i| i["level"] == "error"));
 
         // Page of one, then follow the composite cursor: nothing lost or repeated.
-        let p1 = call(&c, Method::GET, format!("{api}/execution-center/feed?sources=workflow&limit=1"), json!(null)).await;
+        let p1 = call(
+            &c,
+            Method::GET,
+            format!("{api}/execution-center/feed?sources=workflow&limit=1"),
+            json!(null),
+        )
+        .await;
         let before = p1["next_before"].as_str().expect("more pages").to_string();
         let before_id = p1["next_before_id"].as_str().unwrap().to_string();
         let mut u = reqwest::Url::parse(&format!("{api}/execution-center/feed")).unwrap();
@@ -219,11 +236,21 @@ mod tests {
 
         for bad in ["0", "-5", "100000"] {
             assert_eq!(
-                status(&c, format!("{api}/execution-center/state?since_hours={bad}")).await,
+                status(
+                    &c,
+                    format!("{api}/execution-center/state?since_hours={bad}")
+                )
+                .await,
                 StatusCode::BAD_REQUEST
             );
         }
-        let s = call(&c, Method::GET, format!("{api}/execution-center/state"), json!(null)).await;
+        let s = call(
+            &c,
+            Method::GET,
+            format!("{api}/execution-center/state"),
+            json!(null),
+        )
+        .await;
         let wf = s["engines"]
             .as_array()
             .unwrap()

@@ -40,7 +40,10 @@ pub fn notify(url: &str) {
 
 fn first_in_window(host: &str, now: Instant) -> bool {
     static SEEN: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
-    let mut seen = SEEN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    let mut seen = SEEN
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     seen.retain(|_, at| now.duration_since(*at) < DEDUPE_WINDOW);
     if seen.contains_key(host) {
         return false;
@@ -51,7 +54,10 @@ fn first_in_window(host: &str, now: Instant) -> bool {
 
 async fn deliver(host: &str, url: &str) {
     let title = format!("Captcha on {host}");
-    let message = format!("BoardDo could not read {url}: the site asks for a human check. {}", solve_hint(url));
+    let message = format!(
+        "BoardDo could not read {url}: the site asks for a human check. {}",
+        solve_hint(url)
+    );
     if let Some(ep) = alertwim::running_endpoint().await {
         let alert = AlertMessage {
             level: "warning".into(),
@@ -73,8 +79,17 @@ async fn deliver(host: &str, url: &str) {
 #[cfg(target_os = "macos")]
 async fn os_notify(title: &str, message: &str) {
     let quote = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
-    let script = format!("display notification \"{}\" with title \"{}\"", quote(message), quote(title));
-    if let Err(e) = tokio::process::Command::new("osascript").arg("-e").arg(script).status().await {
+    let script = format!(
+        "display notification \"{}\" with title \"{}\"",
+        quote(message),
+        quote(title)
+    );
+    if let Err(e) = tokio::process::Command::new("osascript")
+        .arg("-e")
+        .arg(script)
+        .status()
+        .await
+    {
         tracing::warn!(error = %e, "captcha notification failed");
     }
 }
@@ -92,8 +107,14 @@ mod tests {
     fn dedupes_per_host_within_window() {
         let t = Instant::now();
         assert!(first_in_window("dedupe-test.example", t));
-        assert!(!first_in_window("dedupe-test.example", t + Duration::from_secs(60)));
+        assert!(!first_in_window(
+            "dedupe-test.example",
+            t + Duration::from_secs(60)
+        ));
         assert!(first_in_window("other-dedupe-test.example", t));
-        assert!(first_in_window("dedupe-test.example", t + DEDUPE_WINDOW + Duration::from_secs(1)));
+        assert!(first_in_window(
+            "dedupe-test.example",
+            t + DEDUPE_WINDOW + Duration::from_secs(1)
+        ));
     }
 }

@@ -170,7 +170,10 @@ mod tests {
         let v = ctx
             .resolve_value(json!({ "who": "{{name}}", "list": ["{{n}}", "x {{n}}"], "deep": { "k": "{{n}}" }, "num": 1 }))
             .unwrap();
-        assert_eq!(v, json!({ "who": "Igor", "list": [5, "x 5"], "deep": { "k": 5 }, "num": 1 }));
+        assert_eq!(
+            v,
+            json!({ "who": "Igor", "list": [5, "x 5"], "deep": { "k": 5 }, "num": 1 })
+        );
     }
 
     #[tokio::test]

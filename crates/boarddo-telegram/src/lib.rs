@@ -17,13 +17,13 @@ mod store;
 
 pub use account_manager::TelegramAccountManager;
 pub use audit::TelegramAuditService;
-pub use automation::{matches_message_trigger, MessageTriggerFilter};
+pub use automation::{MessageTriggerFilter, matches_message_trigger};
 pub use engine::{NullTelegramUserGateway, TelegramEngine, TelegramUserGateway};
 pub use events::TelegramEventRouter;
 pub use members_cache::{ChatMembersResult, MembersCache};
 pub use outbound::OutboundTracker;
 pub use permission::TelegramPermissionService;
-pub use session::{session_paths, SessionPaths};
+pub use session::{SessionPaths, session_paths};
 pub use store::TelegramSessionStore;
 
 pub const TELEGRAM_ENGINE_STATUS: &str = tglib::TELEGRAM_ENGINE_STATUS;

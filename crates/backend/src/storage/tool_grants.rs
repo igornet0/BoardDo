@@ -129,8 +129,7 @@ const SCHEDULE_COLS: &str = "id, tool_id, principal, input, interval_secs, next_
 
 /// Finished runs count their real duration; in-flight and interrupted runs
 /// count their full reservation (an interrupted run may have used all of it).
-const USAGE_MS: &str =
-    "COALESCE(SUM(CASE WHEN status = 'done' THEN COALESCE(duration_ms, 0) ELSE reserved_ms END), 0)";
+const USAGE_MS: &str = "COALESCE(SUM(CASE WHEN status = 'done' THEN COALESCE(duration_ms, 0) ELSE reserved_ms END), 0)";
 
 impl Storage {
     pub async fn migrate_tool_grants(&self) -> anyhow::Result<()> {
@@ -243,7 +242,11 @@ impl Storage {
         Ok(())
     }
 
-    pub async fn list_tool_audit(&self, tool_id: Uuid, limit: u32) -> anyhow::Result<Vec<ToolAuditEntry>> {
+    pub async fn list_tool_audit(
+        &self,
+        tool_id: Uuid,
+        limit: u32,
+    ) -> anyhow::Result<Vec<ToolAuditEntry>> {
         let rows: Vec<AuditRow> = sqlx::query_as(
             "SELECT id, tool_id, tool_name, actor, action, version, summary, at
              FROM custom_tool_audit WHERE tool_id = ?1 ORDER BY at DESC, id DESC LIMIT ?2",
@@ -341,7 +344,11 @@ impl Storage {
         Ok(r.rows_affected() == 1)
     }
 
-    pub async fn tool_grant_usage(&self, grant_id: Uuid, now: DateTime<Utc>) -> anyhow::Result<GrantUsage> {
+    pub async fn tool_grant_usage(
+        &self,
+        grant_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> anyhow::Result<GrantUsage> {
         let row: (i64, i64) = sqlx::query_as(&format!(
             "SELECT COUNT(*), {USAGE_MS} FROM custom_tool_runs
              WHERE grant_id = ?1 AND started_at >= ?2"
@@ -454,7 +461,11 @@ impl Storage {
         Ok(r.rows_affected())
     }
 
-    pub async fn list_tool_runs(&self, tool_id: Uuid, limit: u32) -> anyhow::Result<Vec<ToolRunEntry>> {
+    pub async fn list_tool_runs(
+        &self,
+        tool_id: Uuid,
+        limit: u32,
+    ) -> anyhow::Result<Vec<ToolRunEntry>> {
         Ok(sqlx::query_as(
             "SELECT id, tool_id, principal, grant_id, idempotency_key, kind, status, execution_id,
                     reserved_ms, duration_ms, started_at, finished_at
@@ -650,7 +661,11 @@ fn row_to_schedule(r: ScheduleRow) -> anyhow::Result<ToolSchedule> {
         last_run_at: opt_dt(r.last_run_at)?,
         last_status: r.last_status,
         last_error: r.last_error,
-        last_execution_id: r.last_execution_id.as_deref().map(Uuid::parse_str).transpose()?,
+        last_execution_id: r
+            .last_execution_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()?,
         consecutive_failures: r.consecutive_failures.max(0) as u32,
         created_at: parse_dt(&r.created_at)?,
     })

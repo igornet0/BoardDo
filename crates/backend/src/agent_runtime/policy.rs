@@ -1,8 +1,8 @@
 //! Policy gate for Goal agent tool calls.
 
 use boarddo_shared::v2::{
-    GoalRun, GoalSpec, PlannedToolCall, RiskDecision, RiskRequest, autonomy_from_constraints,
-    ToolScope, evaluate, lookup_tool, resolve_tool_alias, tool_counts_as_action,
+    GoalRun, GoalSpec, PlannedToolCall, RiskDecision, RiskRequest, ToolScope,
+    autonomy_from_constraints, evaluate, lookup_tool, resolve_tool_alias, tool_counts_as_action,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,7 +223,10 @@ mod tests {
     #[test]
     fn deny_tool_not_on_allowlist() {
         let (mut spec, run) = spec_run();
-        spec.budget = spec.budget.clone().grant(boarddo_shared::v2::caps::ARTIFACT_WRITE);
+        spec.budget = spec
+            .budget
+            .clone()
+            .grant(boarddo_shared::v2::caps::ARTIFACT_WRITE);
         spec.tools = vec![boarddo_shared::v2::AgentTool {
             type_id: "web.search".into(),
             title: None,
@@ -278,7 +281,10 @@ mod tests {
     fn deny_unregistered_tool() {
         let (spec, run) = spec_run();
         let d = check_tool(&spec, &run, &call("totally.unknown"));
-        assert_eq!(d, PolicyDecision::Deny("unregistered tool `totally.unknown`".into()));
+        assert_eq!(
+            d,
+            PolicyDecision::Deny("unregistered tool `totally.unknown`".into())
+        );
     }
 
     #[test]
@@ -286,7 +292,10 @@ mod tests {
         let (mut spec, run) = spec_run();
         spec.budget = spec.budget.clone().grant(caps::AI_GENERATE);
         let d = check_tool(&spec, &run, &call("ai.generate"));
-        assert_eq!(d, PolicyDecision::Deny("tool `ai.generate` has no executor".into()));
+        assert_eq!(
+            d,
+            PolicyDecision::Deny("tool `ai.generate` has no executor".into())
+        );
     }
 
     #[test]

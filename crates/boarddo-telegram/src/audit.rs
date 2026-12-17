@@ -3,9 +3,7 @@ use std::sync::Arc;
 use chrono::Utc;
 use uuid::Uuid;
 
-use tglib::{
-    TelegramAccountId, TelegramAuditEvent, TelegramAuditStatus,
-};
+use tglib::{TelegramAccountId, TelegramAuditEvent, TelegramAuditStatus};
 
 use crate::store::TelegramSessionStore;
 

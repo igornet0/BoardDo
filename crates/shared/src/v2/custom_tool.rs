@@ -296,18 +296,9 @@ fn default_lang() -> String {
 pub fn custom_tool_capability(type_id: &str) -> Option<&'static str> {
     use super::capability::caps;
     match type_id {
-        "tool.create"
-        | "create_tool"
-        | "tool.generate"
-        | "generate_tool"
-        | "tool.update"
-        | "update_tool"
-        | "tool.test"
-        | "test_tool"
-        | "tool.delete"
-        | "delete_tool"
-        | "tool.find"
-        | "find_tools" => Some(caps::TOOL_BUILD),
+        "tool.create" | "create_tool" | "tool.generate" | "generate_tool" | "tool.update"
+        | "update_tool" | "tool.test" | "test_tool" | "tool.delete" | "delete_tool"
+        | "tool.find" | "find_tools" => Some(caps::TOOL_BUILD),
         "tool.run" | "run_tool" | "tool.list" | "list_tools" | "tool.get" | "get_tool" => {
             Some(caps::TOOL_EXECUTE)
         }

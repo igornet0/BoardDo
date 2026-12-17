@@ -1,7 +1,7 @@
 //! Channel adapters — Content Engine never branches on `if telegram`.
 
 use async_trait::async_trait;
-use boarddo_shared::v2::{ContentChannelId, ContentPublication, ContentItem, GoalSpec, GoalRun};
+use boarddo_shared::v2::{ContentChannelId, ContentItem, ContentPublication, GoalRun, GoalSpec};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -81,7 +81,11 @@ mod stub {
                 account_id: ctx.account_id.clone(),
                 external_id: Some(format!("sim-{}-{}", self.channel.as_str(), Uuid::now_v7())),
                 published_at: chrono::Utc::now(),
-                status: if demo { "simulated".into() } else { "unsupported".into() },
+                status: if demo {
+                    "simulated".into()
+                } else {
+                    "unsupported".into()
+                },
                 simulated: demo,
                 metrics: Default::default(),
             })

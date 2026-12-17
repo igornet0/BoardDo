@@ -109,9 +109,7 @@ pub struct HttpBrowserRenderer {
 
 impl HttpBrowserRenderer {
     pub fn new(base_url: impl Into<String>, token: Option<String>) -> Self {
-        let client = reqwest::Client::builder()
-            .build()
-            .expect("reqwest client");
+        let client = reqwest::Client::builder().build().expect("reqwest client");
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             token,
@@ -167,7 +165,10 @@ pub fn shared() -> Arc<dyn BrowserRenderer> {
 /// Build a renderer from the environment (see the module docs). Prefer [`shared`].
 pub fn from_env() -> Arc<dyn BrowserRenderer> {
     if let Some(url) = env_var("BROWSER_AUTOMATION_URL") {
-        return Arc::new(HttpBrowserRenderer::new(url, env_var("BROWSER_AUTOMATION_TOKEN")));
+        return Arc::new(HttpBrowserRenderer::new(
+            url,
+            env_var("BROWSER_AUTOMATION_TOKEN"),
+        ));
     }
     if env_var("BROWSER_AUTOMATION").is_some_and(|v| v.eq_ignore_ascii_case("off")) {
         return Arc::new(NullBrowserRenderer);
@@ -218,7 +219,9 @@ impl BrowserRenderer for HttpBrowserRenderer {
                 .get("error")
                 .and_then(Value::as_str)
                 .unwrap_or("request failed");
-            return Err(WebError::Upstream(format!("browser: HTTP {status}: {message}")));
+            return Err(WebError::Upstream(format!(
+                "browser: HTTP {status}: {message}"
+            )));
         }
         response
             .json()
@@ -274,7 +277,8 @@ mod tests {
 
     #[test]
     fn detects_js_shells() {
-        let spa = r#"<html><body><div id="root"></div><script src="/app.js"></script></body></html>"#;
+        let spa =
+            r#"<html><body><div id="root"></div><script src="/app.js"></script></body></html>"#;
         assert!(looks_like_js_shell(spa, ""));
         let noscript = format!(
             "<html><body><noscript>You need to enable JavaScript to run this app.</noscript>\
@@ -287,7 +291,10 @@ mod tests {
             "<html><body><h1>Example Domain</h1><p>For use in examples.</p></body></html>",
             "Example Domain For use in examples."
         ));
-        let article = format!("<html><body><script></script><p>{}</p></body></html>", "a".repeat(2000));
+        let article = format!(
+            "<html><body><script></script><p>{}</p></body></html>",
+            "a".repeat(2000)
+        );
         assert!(!looks_like_js_shell(&article, &"a".repeat(2000)));
     }
 

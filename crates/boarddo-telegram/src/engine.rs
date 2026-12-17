@@ -6,12 +6,12 @@ use async_trait::async_trait;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use tglib::{GetChatMembersRequest, TelegramUser, TelegramUserId};
 use tglib::{
     DeleteMessagesRequest, EditMessageRequest, ForwardMessagesRequest, GetMessagesRequest,
     ListChatsRequest, ListChatsResponse, MockClientFactory, SearchChatsRequest, SendMessageRequest,
     TelegramChat, TelegramClientFactory, TelegramMessage,
 };
+use tglib::{GetChatMembersRequest, TelegramUser, TelegramUserId};
 use tglib::{
     TelegramAccount, TelegramAccountCreated, TelegramAccountId, TelegramAccountPermissions,
     TelegramAccountProfile, TelegramActionKind, TelegramAuditEvent, TelegramAuditStatus,
@@ -94,7 +94,9 @@ impl TelegramUserGateway for NullTelegramUserGateway {
         _execution_id: Option<Uuid>,
         _scenario_id: Option<Uuid>,
     ) -> Result<TelegramMessageId, TelegramError> {
-        Err(TelegramError::Unavailable("telegram user engine not configured".into()))
+        Err(TelegramError::Unavailable(
+            "telegram user engine not configured".into(),
+        ))
     }
 
     async fn get_user(
@@ -102,7 +104,9 @@ impl TelegramUserGateway for NullTelegramUserGateway {
         _account_id: TelegramAccountId,
         _user_id: TelegramUserId,
     ) -> Result<TelegramUser, TelegramError> {
-        Err(TelegramError::Unavailable("telegram user engine not configured".into()))
+        Err(TelegramError::Unavailable(
+            "telegram user engine not configured".into(),
+        ))
     }
 
     async fn get_chat_members(
@@ -111,7 +115,9 @@ impl TelegramUserGateway for NullTelegramUserGateway {
         _request: GetChatMembersRequest,
         _max_age: Option<Duration>,
     ) -> Result<ChatMembersResult, TelegramError> {
-        Err(TelegramError::Unavailable("telegram user engine not configured".into()))
+        Err(TelegramError::Unavailable(
+            "telegram user engine not configured".into(),
+        ))
     }
 
     async fn forward_messages(
@@ -121,7 +127,9 @@ impl TelegramUserGateway for NullTelegramUserGateway {
         _execution_id: Option<Uuid>,
         _scenario_id: Option<Uuid>,
     ) -> Result<(), TelegramError> {
-        Err(TelegramError::Unavailable("telegram user engine not configured".into()))
+        Err(TelegramError::Unavailable(
+            "telegram user engine not configured".into(),
+        ))
     }
 
     async fn edit_message(
@@ -131,7 +139,9 @@ impl TelegramUserGateway for NullTelegramUserGateway {
         _execution_id: Option<Uuid>,
         _scenario_id: Option<Uuid>,
     ) -> Result<(), TelegramError> {
-        Err(TelegramError::Unavailable("telegram user engine not configured".into()))
+        Err(TelegramError::Unavailable(
+            "telegram user engine not configured".into(),
+        ))
     }
 
     async fn delete_messages(
@@ -141,7 +151,9 @@ impl TelegramUserGateway for NullTelegramUserGateway {
         _execution_id: Option<Uuid>,
         _scenario_id: Option<Uuid>,
     ) -> Result<(), TelegramError> {
-        Err(TelegramError::Unavailable("telegram user engine not configured".into()))
+        Err(TelegramError::Unavailable(
+            "telegram user engine not configured".into(),
+        ))
     }
 }
 
@@ -179,7 +191,10 @@ impl TelegramEngine {
         }
     }
 
-    pub fn with_mock(store: Arc<TelegramSessionStore>, data_dir: PathBuf) -> (Self, Arc<MockClientFactory>) {
+    pub fn with_mock(
+        store: Arc<TelegramSessionStore>,
+        data_dir: PathBuf,
+    ) -> (Self, Arc<MockClientFactory>) {
         let mock = Arc::new(MockClientFactory::new());
         let engine = Self::new(store, data_dir, mock.clone(), Some(mock.clone()));
         (engine, mock)
@@ -248,11 +263,19 @@ impl TelegramEngine {
         self.manager.disconnect_account(id).await
     }
 
-    pub async fn submit_phone(&self, id: TelegramAccountId, phone: String) -> Result<(), TelegramError> {
+    pub async fn submit_phone(
+        &self,
+        id: TelegramAccountId,
+        phone: String,
+    ) -> Result<(), TelegramError> {
         self.manager.submit_phone(id, phone).await
     }
 
-    pub async fn submit_code(&self, id: TelegramAccountId, code: String) -> Result<(), TelegramError> {
+    pub async fn submit_code(
+        &self,
+        id: TelegramAccountId,
+        code: String,
+    ) -> Result<(), TelegramError> {
         self.manager.submit_code(id, code).await
     }
 
@@ -553,7 +576,9 @@ impl TelegramUserGateway for TelegramEngine {
             }
         }
         let response = self.manager.get_chat_members(account_id, request).await?;
-        let fetched_at = self.members_cache.put(account_id, chat_id, limit, &response);
+        let fetched_at = self
+            .members_cache
+            .put(account_id, chat_id, limit, &response);
         Ok(ChatMembersResult {
             response,
             fetched_at,

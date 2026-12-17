@@ -165,9 +165,18 @@ fn looks_like_api(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
     let path = lower.split(['?', '#']).next().unwrap_or("");
     path.ends_with(".json")
-        || ["/api/", "/graphql", "/v1/", "/v2/", "/v3/", "/rest/", "/ajax/", "/_next/data/"]
-            .iter()
-            .any(|p| lower.contains(p))
+        || [
+            "/api/",
+            "/graphql",
+            "/v1/",
+            "/v2/",
+            "/v3/",
+            "/rest/",
+            "/ajax/",
+            "/_next/data/",
+        ]
+        .iter()
+        .any(|p| lower.contains(p))
 }
 
 /// Registrable-ish site: the last two host labels (`api.shop.com` → `shop.com`).
@@ -232,8 +241,16 @@ mod tests {
 
     #[test]
     fn ranks_same_site_json_first() {
-        let s = summarize(&capture(), "https://www.shop.test/catalog", "2026-10-05T12:00:00Z");
-        let urls: Vec<&str> = s.api_candidates.iter().map(|c| c["url"].as_str().unwrap()).collect();
+        let s = summarize(
+            &capture(),
+            "https://www.shop.test/catalog",
+            "2026-10-05T12:00:00Z",
+        );
+        let urls: Vec<&str> = s
+            .api_candidates
+            .iter()
+            .map(|c| c["url"].as_str().unwrap())
+            .collect();
         assert_eq!(
             urls,
             vec![
@@ -246,7 +263,12 @@ mod tests {
         assert_eq!(top["status"], 200);
         assert_eq!(top["json"]["products"][0]["price"], 999);
         assert_eq!(top["source"]["method"], "network_json");
-        assert!(top["source"]["content_hash"].as_str().unwrap().starts_with("sha256:"));
+        assert!(
+            top["source"]["content_hash"]
+                .as_str()
+                .unwrap()
+                .starts_with("sha256:")
+        );
         assert_eq!(s.api_candidates[1]["captured"], false);
 
         assert_eq!(s.network["requests_total"], 6);
@@ -257,7 +279,8 @@ mod tests {
 
     #[test]
     fn refetch_fills_candidate() {
-        let mut c = json!({ "url": "https://shop.test/api/early-config", "captured": false, "json": null });
+        let mut c =
+            json!({ "url": "https://shop.test/api/early-config", "captured": false, "json": null });
         assert!(attach_refetch(&mut c, "{\"currency\":\"USD\"}", "t"));
         assert_eq!(c["json"]["currency"], "USD");
         assert_eq!(c["source"]["method"], "api_refetch");

@@ -3,7 +3,9 @@
 
 use std::time::Duration;
 
-use boarddo_shared::v2::{ObjectiveItemKind, ObjectiveItemStatus, ObjectiveStatus, RunObjectiveRequest};
+use boarddo_shared::v2::{
+    ObjectiveItemKind, ObjectiveItemStatus, ObjectiveStatus, RunObjectiveRequest,
+};
 use chrono::Utc;
 use serde_json::Value;
 
@@ -39,7 +41,11 @@ pub fn done_text(ru: bool, status: &str) -> String {
 
 /// One pass over every goal with running `task` items. Returns how many items changed.
 pub async fn sync(state: &SharedState) -> Result<usize, String> {
-    let goals = state.storage.list_objectives().await.map_err(|e| e.to_string())?;
+    let goals = state
+        .storage
+        .list_objectives()
+        .await
+        .map_err(|e| e.to_string())?;
     let watched: Vec<_> = goals
         .into_iter()
         .filter(|o| {
@@ -60,7 +66,9 @@ pub async fn sync(state: &SharedState) -> Result<usize, String> {
         let ids: Vec<String> = goal
             .items
             .iter()
-            .filter(|i| i.kind == ObjectiveItemKind::Task && i.status == ObjectiveItemStatus::Running)
+            .filter(|i| {
+                i.kind == ObjectiveItemKind::Task && i.status == ObjectiveItemStatus::Running
+            })
             .filter_map(|i| i.external_task_id.clone())
             .collect();
         let tasks = client.get(&format!("tasks?ids={}", ids.join(","))).await?;
@@ -91,7 +99,9 @@ pub async fn sync(state: &SharedState) -> Result<usize, String> {
                     continue;
                 };
                 let status = task["status"].as_str().unwrap_or("todo").to_string();
-                let url = task["link"]["github_issue_url"].as_str().map(str::to_string);
+                let url = task["link"]["github_issue_url"]
+                    .as_str()
+                    .map(str::to_string);
                 if url.is_some() {
                     item.external_url = url;
                 }
@@ -106,7 +116,12 @@ pub async fn sync(state: &SharedState) -> Result<usize, String> {
                 };
                 item.status = next;
                 item.finished_at = Some(Utc::now());
-                item.result = Some(task_result(ru, &task, &status, &commits_since(&commits, item.started_at)));
+                item.result = Some(task_result(
+                    ru,
+                    &task,
+                    &status,
+                    &commits_since(&commits, item.started_at),
+                ));
                 changed += 1;
                 log.push((item.id.clone(), item.title.clone(), next));
             }
@@ -115,7 +130,15 @@ pub async fn sync(state: &SharedState) -> Result<usize, String> {
                     ObjectiveItemStatus::Done => format!("✓ «{title}» — {}", done_text(ru, "done")),
                     _ => format!("«{title}» — {}", done_text(ru, "cancelled")),
                 };
-                o.push_log(if next == ObjectiveItemStatus::Done { "success" } else { "warning" }, Some(&id), msg);
+                o.push_log(
+                    if next == ObjectiveItemStatus::Done {
+                        "success"
+                    } else {
+                        "warning"
+                    },
+                    Some(&id),
+                    msg,
+                );
             }
             Ok(())
         })
@@ -124,7 +147,12 @@ pub async fn sync(state: &SharedState) -> Result<usize, String> {
         if changed > 0 && any_finished {
             if let Some(project) = &goal.project_hub_project_id {
                 // Keep versions / changelog current for the next items and the evaluation.
-                let _ = client.post(&format!("projects/{project}/brdd/refresh"), serde_json::json!({})).await;
+                let _ = client
+                    .post(
+                        &format!("projects/{project}/brdd/refresh"),
+                        serde_json::json!({}),
+                    )
+                    .await;
             }
         }
 
@@ -135,9 +163,17 @@ pub async fn sync(state: &SharedState) -> Result<usize, String> {
             .any(|i| i.kind == ObjectiveItemKind::Task && i.status.is_settled());
         if changed > 0
             && settled_any
-            && matches!(updated.status, ObjectiveStatus::Paused | ObjectiveStatus::Running)
+            && matches!(
+                updated.status,
+                ObjectiveStatus::Paused | ObjectiveStatus::Running
+            )
             && !runner::is_looping(updated.id)
-            && !updated.log.iter().rev().take(5).any(|l| l.message.starts_with("⏸"))
+            && !updated
+                .log
+                .iter()
+                .rev()
+                .take(5)
+                .any(|l| l.message.starts_with("⏸"))
         {
             let _ = runner::start(state, updated.id, RunObjectiveRequest::default()).await;
         }
@@ -146,7 +182,9 @@ pub async fn sync(state: &SharedState) -> Result<usize, String> {
 }
 
 fn commits_since(commits: &[Value], since: Option<chrono::DateTime<Utc>>) -> Vec<String> {
-    let Some(since) = since else { return Vec::new() };
+    let Some(since) = since else {
+        return Vec::new();
+    };
     commits
         .iter()
         .filter(|c| {
@@ -172,7 +210,10 @@ fn task_result(ru: bool, task: &Value, status: &str, commits: &[String]) -> Stri
     if let Some(title) = task["title"].as_str() {
         out.push_str(&format!(": «{title}»"));
     }
-    if let Some(desc) = task["description"].as_str().filter(|d| !d.trim().is_empty()) {
+    if let Some(desc) = task["description"]
+        .as_str()
+        .filter(|d| !d.trim().is_empty())
+    {
         out.push_str(&format!("\n\n{}", desc.trim()));
     }
     if let Some(url) = task["link"]["github_issue_url"].as_str() {
@@ -184,7 +225,11 @@ fn task_result(ru: bool, task: &Value, status: &str, commits: &[String]) -> Stri
         "\n\n### Commits while the task was open\n"
     });
     if commits.is_empty() {
-        out.push_str(if ru { "— нет новых коммитов" } else { "— no new commits" });
+        out.push_str(if ru {
+            "— нет новых коммитов"
+        } else {
+            "— no new commits"
+        });
     } else {
         for c in commits.iter().take(20) {
             out.push_str(&format!("- {c}\n"));

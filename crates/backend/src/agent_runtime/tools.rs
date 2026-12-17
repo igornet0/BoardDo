@@ -150,35 +150,53 @@ impl ToolGateway {
             "connection.list" => connection_list(state).await,
             "connection.test" => connection_test(state, &call.config).await,
             "telegram.accounts.list" => telegram_accounts_list(state).await,
-            "research.search" | "research.fetch" | "research.note" | "research.competitors"
-            | "research.audience" | "research.pains" => {
+            "research.search"
+            | "research.fetch"
+            | "research.note"
+            | "research.competitors"
+            | "research.audience"
+            | "research.pains" => {
                 marketing_research(state, spec, run, &call.type_id, &call.config).await
             }
             "content.create_draft" | "content.rewrite" | "content.variant" => {
                 marketing_content(state, spec, run, &call.type_id, &call.config).await
             }
-            "publisher.telegram.prepare" | "publisher.telegram.send" | "publish.prepare"
-            | "publish.send" | "publish.schedule" | "idea.generate" | "idea.expand"
-            | "idea.combine" | "idea.validate" | "idea.research" | "strategy.create"
-            | "strategy.update" | "brief.create" | "content.create" | "content.adapt"
-            | "content.critique" | "content.fact_check" | "content.expand"
-            | "content.shorten" | "content.translate" | "insight.create" | "analytics.read"
-            | "asset.generate" | "asset.attach" => {
+            "publisher.telegram.prepare"
+            | "publisher.telegram.send"
+            | "publish.prepare"
+            | "publish.send"
+            | "publish.schedule"
+            | "idea.generate"
+            | "idea.expand"
+            | "idea.combine"
+            | "idea.validate"
+            | "idea.research"
+            | "strategy.create"
+            | "strategy.update"
+            | "brief.create"
+            | "content.create"
+            | "content.adapt"
+            | "content.critique"
+            | "content.fact_check"
+            | "content.expand"
+            | "content.shorten"
+            | "content.translate"
+            | "insight.create"
+            | "analytics.read"
+            | "asset.generate"
+            | "asset.attach" => {
                 crate::content::tools::execute(state, spec, run, &call.type_id, &call.config).await
             }
-            "lead.create" | "lead.update" | "lead.score" | "conversation.classify"
-            | "marketing.simulate_inbound" | "analytics.campaign_metrics" => {
+            "lead.create"
+            | "lead.update"
+            | "lead.score"
+            | "conversation.classify"
+            | "marketing.simulate_inbound"
+            | "analytics.campaign_metrics" => {
                 marketing_leads(state, spec, run, &call.type_id, &call.config).await
             }
-            "tool.create"
-            | "tool.generate"
-            | "tool.update"
-            | "tool.test"
-            | "tool.run"
-            | "tool.list"
-            | "tool.get"
-            | "tool.find"
-            | "tool.delete" => {
+            "tool.create" | "tool.generate" | "tool.update" | "tool.test" | "tool.run"
+            | "tool.list" | "tool.get" | "tool.find" | "tool.delete" => {
                 // `tool.run:<name>` entries restrict which custom tools run.
                 super::policy::goal_tool_scope(spec)
                     .check_node(&call.type_id, &call.config)
@@ -312,15 +330,9 @@ fn uuid_field(config: &Value, key: &str) -> Result<Uuid, String> {
 }
 
 async fn memory_write(state: &SharedState, run: &GoalRun, config: &Value) -> Result<Value, String> {
-    let key = config
-        .get("key")
-        .and_then(Value::as_str)
-        .unwrap_or("note");
+    let key = config.get("key").and_then(Value::as_str).unwrap_or("note");
     let value = config.get("value").cloned().unwrap_or(Value::Null);
-    let kind = config
-        .get("kind")
-        .and_then(Value::as_str)
-        .unwrap_or("long");
+    let kind = config.get("kind").and_then(Value::as_str).unwrap_or("long");
     state
         .storage
         .upsert_memory(run.id, key, &value, kind)
@@ -330,10 +342,7 @@ async fn memory_write(state: &SharedState, run: &GoalRun, config: &Value) -> Res
 }
 
 async fn memory_read(state: &SharedState, run: &GoalRun, config: &Value) -> Result<Value, String> {
-    let key = config
-        .get("key")
-        .and_then(Value::as_str)
-        .unwrap_or("note");
+    let key = config.get("key").and_then(Value::as_str).unwrap_or("note");
     let entry = state
         .storage
         .get_memory(run.id, key)
@@ -362,7 +371,11 @@ async fn workflow_get(state: &SharedState, config: &Value) -> Result<Value, Stri
     Ok(serde_json::to_value(wf).unwrap_or(Value::Null))
 }
 
-fn definition_from_config(config: &Value, fallback_title: &str, fallback_text: &str) -> WorkflowDefinition {
+fn definition_from_config(
+    config: &Value,
+    fallback_title: &str,
+    fallback_text: &str,
+) -> WorkflowDefinition {
     if let Some(ops_val) = config.get("ops")
         && let Ok(ops) = serde_json::from_value::<Vec<AgentGraphOp>>(ops_val.clone())
     {
@@ -409,7 +422,10 @@ pub fn preflight_workflow(
             continue;
         }
         if let Err(e) = scope.check_node(&node.type_id, &node.config) {
-            return Err(format!("policy: node `{}` ({}): {e}", node.id, node.type_id));
+            return Err(format!(
+                "policy: node `{}` ({}): {e}",
+                node.id, node.type_id
+            ));
         }
         match evaluate_node_for_goal(spec, &node.type_id, approved) {
             RiskDecision::Allow => {}
@@ -440,7 +456,10 @@ fn check_approved_version(
     if !approved {
         return Ok(());
     }
-    match config.get(APPROVED_WORKFLOW_VERSION).and_then(Value::as_u64) {
+    match config
+        .get(APPROVED_WORKFLOW_VERSION)
+        .and_then(Value::as_u64)
+    {
         Some(v) if v == u64::from(wf.version) => Ok(()),
         Some(v) => Err(format!(
             "workflow changed since approval (approved v{v}, now v{}); approve again",
@@ -887,11 +906,7 @@ async fn goal_materialize_plan(
 }
 
 async fn connection_list(state: &SharedState) -> Result<Value, String> {
-    let list = state
-        .connections
-        .list()
-        .await
-        .map_err(|e| e.to_string())?;
+    let list = state.connections.list().await.map_err(|e| e.to_string())?;
     Ok(json!({
         "connections": list.into_iter().map(|c| json!({
             "id": c.id,
@@ -946,7 +961,9 @@ async fn marketing_research(
                 type_id: "web.search".into(),
                 config: json!({ "query": query, "limit": config.get("limit").cloned().unwrap_or(json!(6)) }),
             };
-            let search = gateway.execute_node(state, spec, run, &call, "web.search").await?;
+            let search = gateway
+                .execute_node(state, spec, run, &call, "web.search")
+                .await?;
             let results = search
                 .get("results")
                 .cloned()
@@ -1034,7 +1051,9 @@ async fn marketing_research(
                 type_id: "web.open".into(),
                 config: json!({ "url": url, "max_chars": 4000, "include_links": false }),
             };
-            let fetched = gateway.execute_node(state, spec, run, &call, "web.open").await?;
+            let fetched = gateway
+                .execute_node(state, spec, run, &call, "web.open")
+                .await?;
             let title = fetched
                 .get("title")
                 .and_then(Value::as_str)
@@ -1117,12 +1136,16 @@ async fn marketing_research(
             let notes = [
                 (
                     ResearchNoteType::Competitor,
-                    format!("Competitors position themselves as Zapier/Make clones; {product} differentiates via goal runtime."),
+                    format!(
+                        "Competitors position themselves as Zapier/Make clones; {product} differentiates via goal runtime."
+                    ),
                     0.72,
                 ),
                 (
                     ResearchNoteType::Offer,
-                    format!("{product} offer: zero-budget autonomous marketing loop with Telegram."),
+                    format!(
+                        "{product} offer: zero-budget autonomous marketing loop with Telegram."
+                    ),
                     0.68,
                 ),
             ];
@@ -1528,7 +1551,9 @@ async fn marketing_leads(
     type_id: &str,
     config: &Value,
 ) -> Result<Value, String> {
-    use boarddo_shared::v2::{Lead, LeadStage, classify_intent, score_lead_signals, stage_from_score};
+    use boarddo_shared::v2::{
+        Lead, LeadStage, classify_intent, score_lead_signals, stage_from_score,
+    };
 
     match type_id {
         "lead.create" => {
@@ -1627,7 +1652,10 @@ async fn marketing_leads(
                 })
                 .unwrap_or_else(|| vec![classify_intent("")]);
             let (score, reasons) = score_lead_signals(&intents);
-            let intent = intents.last().copied().unwrap_or(boarddo_shared::v2::ConversationIntent::Unknown);
+            let intent = intents
+                .last()
+                .copied()
+                .unwrap_or(boarddo_shared::v2::ConversationIntent::Unknown);
             lead.score = score;
             lead.score_reasons = reasons;
             lead.stage = stage_from_score(score, intent);

@@ -86,7 +86,13 @@ pub async fn resolve_for(
     objective: &Objective,
     task: TaskKind,
 ) -> Result<ObjectiveLlm, String> {
-    resolve_connection_for(state, objective.connection_id, objective.model.as_deref(), task).await
+    resolve_connection_for(
+        state,
+        objective.connection_id,
+        objective.model.as_deref(),
+        task,
+    )
+    .await
 }
 
 pub async fn resolve_connection_for(
@@ -106,14 +112,15 @@ pub async fn resolve_connection(
 ) -> Result<ObjectiveLlm, String> {
     let connection_id = match connection_id {
         Some(id) => id,
-        None => default_connection(state)
-            .await?
-            .ok_or_else(|| {
-                "No AI connection — add an OpenAI-compatible or Claude provider in Settings → AI"
-                    .to_string()
-            })?,
+        None => default_connection(state).await?.ok_or_else(|| {
+            "No AI connection — add an OpenAI-compatible or Claude provider in Settings → AI"
+                .to_string()
+        })?,
     };
-    let resolved = state.connections.resolve(&connection_id.to_string()).await?;
+    let resolved = state
+        .connections
+        .resolve(&connection_id.to_string())
+        .await?;
     let endpoint = OpenAiEndpoint::from_connection(
         &resolved.connection_type,
         &resolved.config,

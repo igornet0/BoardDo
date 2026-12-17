@@ -34,7 +34,13 @@ async fn list(
     State(state): State<SharedState>,
     Query(q): Query<ListQuery>,
 ) -> Result<Json<Vec<JournalEntry>>, ApiError> {
-    Ok(Json(state.storage.tool_journal_list(q.run_id).await.map_err(internal)?))
+    Ok(Json(
+        state
+            .storage
+            .tool_journal_list(q.run_id)
+            .await
+            .map_err(internal)?,
+    ))
 }
 
 async fn resolve(

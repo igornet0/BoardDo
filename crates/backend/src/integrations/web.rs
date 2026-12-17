@@ -160,7 +160,10 @@ pub fn apply_freshness(
     let mut dated: Vec<(Option<DateTime<Utc>>, WebSearchHit)> = hits
         .into_iter()
         .map(|mut hit| {
-            let parsed = hit.published.as_deref().and_then(|p| parse_published(p, now));
+            let parsed = hit
+                .published
+                .as_deref()
+                .and_then(|p| parse_published(p, now));
             if let Some(dt) = parsed {
                 hit.published = Some(dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
             }
@@ -373,10 +376,7 @@ impl WebGateway for HttpWebGateway {
             for (k, v) in &request.headers {
                 builder = builder.header(k, v);
             }
-            let resp = builder
-                .send()
-                .await
-                .map_err(upstream_error)?;
+            let resp = builder.send().await.map_err(upstream_error)?;
             let location = resp
                 .status()
                 .is_redirection()
@@ -418,11 +418,7 @@ impl WebGateway for HttpWebGateway {
         let max = policy.max_page_size as usize;
         let mut bytes = Vec::new();
         let mut truncated = false;
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(upstream_error)?
-        {
+        while let Some(chunk) = response.chunk().await.map_err(upstream_error)? {
             let room = max.saturating_sub(bytes.len());
             if chunk.len() > room {
                 bytes.extend_from_slice(&chunk[..room]);
@@ -500,7 +496,9 @@ pub fn parse_retry_after(value: &str, now: DateTime<Utc>) -> Option<u64> {
     if let Ok(secs) = value.parse::<u64>() {
         return Some(secs);
     }
-    let at = DateTime::parse_from_rfc2822(value).ok()?.with_timezone(&Utc);
+    let at = DateTime::parse_from_rfc2822(value)
+        .ok()?
+        .with_timezone(&Utc);
     Some(at.signed_duration_since(now).num_seconds().max(0) as u64)
 }
 
@@ -1355,33 +1353,64 @@ mod tests {
         let chain = ChainSearchProvider {
             providers: vec![
                 Arc::new(Failing),
-                Arc::new(StaticSearchProvider { hits: vec![hit("https://a"), hit("https://b")] }),
-                Arc::new(StaticSearchProvider { hits: vec![hit("https://b"), hit("https://c")] }),
+                Arc::new(StaticSearchProvider {
+                    hits: vec![hit("https://a"), hit("https://b")],
+                }),
+                Arc::new(StaticSearchProvider {
+                    hits: vec![hit("https://b"), hit("https://c")],
+                }),
             ],
         };
-        let urls: Vec<String> = chain.search("x", 3, None).await.unwrap().into_iter().map(|h| h.url).collect();
+        let urls: Vec<String> = chain
+            .search("x", 3, None)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|h| h.url)
+            .collect();
         assert_eq!(urls, vec!["https://a", "https://b", "https://c"]);
 
-        let only_failing = ChainSearchProvider { providers: vec![Arc::new(Failing)] };
+        let only_failing = ChainSearchProvider {
+            providers: vec![Arc::new(Failing)],
+        };
         assert!(only_failing.search("x", 3, None).await.is_err());
     }
 
     #[test]
     fn parses_retry_after() {
-        let now = DateTime::parse_from_rfc3339("2026-10-05T12:00:00Z").unwrap().with_timezone(&Utc);
+        let now = DateTime::parse_from_rfc3339("2026-10-05T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
         assert_eq!(parse_retry_after("120", now), Some(120));
-        assert_eq!(parse_retry_after("Mon, 05 Oct 2026 12:00:30 GMT", now), Some(30));
-        assert_eq!(parse_retry_after("Mon, 05 Oct 2026 11:00:00 GMT", now), Some(0));
+        assert_eq!(
+            parse_retry_after("Mon, 05 Oct 2026 12:00:30 GMT", now),
+            Some(30)
+        );
+        assert_eq!(
+            parse_retry_after("Mon, 05 Oct 2026 11:00:00 GMT", now),
+            Some(0)
+        );
         assert_eq!(parse_retry_after("soon", now), None);
     }
 
     #[test]
     fn parses_provider_dates() {
-        let now = DateTime::parse_from_rfc3339("2026-10-05T12:00:00Z").unwrap().with_timezone(&Utc);
+        let now = DateTime::parse_from_rfc3339("2026-10-05T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
         let iso = |s: &str| parse_published(s, now).map(|d| d.to_rfc3339());
-        assert_eq!(iso("Sun, 04 Oct 2026 08:30:00 GMT").unwrap(), "2026-10-04T08:30:00+00:00");
-        assert_eq!(iso("2026-10-01T10:00:00").unwrap(), "2026-10-01T10:00:00+00:00");
-        assert_eq!(iso("2026-09-30T10:00:00+03:00").unwrap(), "2026-09-30T07:00:00+00:00");
+        assert_eq!(
+            iso("Sun, 04 Oct 2026 08:30:00 GMT").unwrap(),
+            "2026-10-04T08:30:00+00:00"
+        );
+        assert_eq!(
+            iso("2026-10-01T10:00:00").unwrap(),
+            "2026-10-01T10:00:00+00:00"
+        );
+        assert_eq!(
+            iso("2026-09-30T10:00:00+03:00").unwrap(),
+            "2026-09-30T07:00:00+00:00"
+        );
         assert_eq!(iso("2026-01-15").unwrap(), "2026-01-15T00:00:00+00:00");
         assert_eq!(iso("3 hours ago").unwrap(), "2026-10-05T09:00:00+00:00");
         assert_eq!(iso("2 days ago").unwrap(), "2026-10-03T12:00:00+00:00");
@@ -1390,7 +1419,9 @@ mod tests {
 
     #[test]
     fn freshness_drops_old_and_sorts_newest_first() {
-        let now = DateTime::parse_from_rfc3339("2026-10-05T12:00:00Z").unwrap().with_timezone(&Utc);
+        let now = DateTime::parse_from_rfc3339("2026-10-05T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
         let hit = |url: &str, published: Option<&str>| WebSearchHit {
             title: url.into(),
             url: url.into(),
@@ -1408,7 +1439,10 @@ mod tests {
             .into_iter()
             .map(|h| h.url)
             .collect();
-        assert_eq!(week, vec!["https://newest", "https://older", "https://undated"]);
+        assert_eq!(
+            week,
+            vec!["https://newest", "https://older", "https://undated"]
+        );
 
         let any = apply_freshness(hits, None, now);
         assert_eq!(any.len(), 4);
@@ -1424,7 +1458,3 @@ mod tests {
         assert!(!looks_like_news_query("what is sqlite"));
     }
 }
-
-
-
-

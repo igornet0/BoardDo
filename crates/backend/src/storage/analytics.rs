@@ -36,7 +36,11 @@ fn reasons(source: &str, rows: Vec<(String, i64)>) -> Vec<FailureReason> {
 }
 
 impl Storage {
-    async fn count_by_key(&self, sql: &str, goal_id: &str) -> anyhow::Result<BTreeMap<String, u64>> {
+    async fn count_by_key(
+        &self,
+        sql: &str,
+        goal_id: &str,
+    ) -> anyhow::Result<BTreeMap<String, u64>> {
         let rows: Vec<(String, i64)> = sqlx::query_as(sql)
             .bind(goal_id)
             .fetch_all(self.pool())
@@ -409,7 +413,13 @@ mod tests {
         .unwrap();
     }
 
-    async fn lead(s: &Storage, spec: &GoalSpec, run: &GoalRun, stage: LeadStage, simulated: bool) -> Uuid {
+    async fn lead(
+        s: &Storage,
+        spec: &GoalSpec,
+        run: &GoalRun,
+        stage: LeadStage,
+        simulated: bool,
+    ) -> Uuid {
         let id = Uuid::now_v7();
         s.insert_lead(&Lead {
             id,
@@ -434,7 +444,13 @@ mod tests {
         id
     }
 
-    async fn deal(s: &Storage, lead_id: Uuid, stage: DealStage, amount: f64, lost_reason: Option<&str>) {
+    async fn deal(
+        s: &Storage,
+        lead_id: Uuid,
+        stage: DealStage,
+        amount: f64,
+        lost_reason: Option<&str>,
+    ) {
         s.save_deal(&Deal {
             id: Uuid::now_v7(),
             title: "deal".into(),
@@ -481,7 +497,12 @@ mod tests {
     #[tokio::test]
     async fn unknown_goal_has_no_facts() {
         let s = storage().await;
-        assert!(s.goal_analytics_facts(Uuid::now_v7()).await.unwrap().is_none());
+        assert!(
+            s.goal_analytics_facts(Uuid::now_v7())
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -506,15 +527,27 @@ mod tests {
         assert_eq!(facts.tool_calls.denied, 1);
         assert_eq!(facts.leads.simulated, 2);
         let tool = facts.failures.iter().find(|f| f.source == "tool").unwrap();
-        assert_eq!((tool.reason.as_str(), tool.count), ("HTTP 403 forbidden", 2));
-        assert!(facts.failures.iter().any(|f| f.source == "policy" && f.reason == "approval required"));
+        assert_eq!(
+            (tool.reason.as_str(), tool.count),
+            ("HTTP 403 forbidden", 2)
+        );
+        assert!(
+            facts
+                .failures
+                .iter()
+                .any(|f| f.source == "policy" && f.reason == "approval required")
+        );
 
         let report = compute_goal_report(&facts);
         assert_eq!(report.outcome.achieved, Some(0.0));
         assert_eq!(report.outcome.reported_by_agent, Some(2.0));
         assert_eq!(report.outcome.leads_simulated_excluded, 2);
         assert_ne!(report.outcome.status, OutcomeStatus::Reached);
-        let codes: Vec<&str> = report.recommendations.iter().map(|n| n.code.as_str()).collect();
+        let codes: Vec<&str> = report
+            .recommendations
+            .iter()
+            .map(|n| n.code.as_str())
+            .collect();
         assert!(codes.contains(&"agent_counter_mismatch"), "{codes:?}");
         assert!(codes.contains(&"activity_without_result"), "{codes:?}");
     }
@@ -551,10 +584,18 @@ mod tests {
             .unwrap();
         s.link_goal_run_workflow(run.id, wf.id).await.unwrap();
         let (ok, bad, partial) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        s.create_execution(ok, wf.id, wf.version, "manual", &json!({})).await.unwrap();
-        s.create_execution(bad, wf.id, wf.version, "manual", &json!({})).await.unwrap();
-        s.create_execution(partial, wf.id, wf.version, "manual", &json!({})).await.unwrap();
-        s.finish_execution(ok, ExecutionStatus::Completed, None, &[]).await.unwrap();
+        s.create_execution(ok, wf.id, wf.version, "manual", &json!({}))
+            .await
+            .unwrap();
+        s.create_execution(bad, wf.id, wf.version, "manual", &json!({}))
+            .await
+            .unwrap();
+        s.create_execution(partial, wf.id, wf.version, "manual", &json!({}))
+            .await
+            .unwrap();
+        s.finish_execution(ok, ExecutionStatus::Completed, None, &[])
+            .await
+            .unwrap();
         s.finish_execution(
             partial,
             ExecutionStatus::Completed,
@@ -563,15 +604,23 @@ mod tests {
         )
         .await
         .unwrap();
-        s.finish_execution(bad, ExecutionStatus::Failed, Some("node x failed".into()), &[])
-            .await
-            .unwrap();
+        s.finish_execution(
+            bad,
+            ExecutionStatus::Failed,
+            Some("node x failed".into()),
+            &[],
+        )
+        .await
+        .unwrap();
 
         let facts = s.goal_analytics_facts(spec.id).await.unwrap().unwrap();
         assert_eq!(facts.leads.qualified, 1);
         assert_eq!(facts.leads.converted, 1);
         assert_eq!(facts.leads.simulated, 1);
-        assert_eq!((facts.deals.won, facts.deals.open, facts.deals.lost), (1, 1, 1));
+        assert_eq!(
+            (facts.deals.won, facts.deals.open, facts.deals.lost),
+            (1, 1, 1)
+        );
         assert_eq!(facts.deals.revenue_by_currency.get("RUB"), Some(&1000.0));
         assert_eq!(facts.spend.calls, 3);
         assert_eq!(facts.spend.failed_calls, 1);
@@ -581,10 +630,30 @@ mod tests {
         assert_eq!(facts.executions.degraded, 1);
         assert_eq!(facts.executions.failed, 1);
         assert_eq!(facts.executions.workflows_linked, 1);
-        assert!(facts.failures.iter().any(|f| f.source == "deal" && f.reason == "too expensive"));
-        assert!(facts.failures.iter().any(|f| f.source == "execution" && f.reason == "node x failed"));
-        assert!(facts.failures.iter().any(|f| f.source == "execution" && f.reason.contains("degraded")));
-        assert!(facts.failures.iter().any(|f| f.source == "model" && f.reason == "HTTP 500"));
+        assert!(
+            facts
+                .failures
+                .iter()
+                .any(|f| f.source == "deal" && f.reason == "too expensive")
+        );
+        assert!(
+            facts
+                .failures
+                .iter()
+                .any(|f| f.source == "execution" && f.reason == "node x failed")
+        );
+        assert!(
+            facts
+                .failures
+                .iter()
+                .any(|f| f.source == "execution" && f.reason.contains("degraded"))
+        );
+        assert!(
+            facts
+                .failures
+                .iter()
+                .any(|f| f.source == "model" && f.reason == "HTTP 500")
+        );
 
         let report = compute_goal_report(&facts);
         // qualified + converted are "at least qualified".
@@ -609,15 +678,25 @@ mod tests {
             description: "campaign".into(),
             occurred_at: None,
         };
-        for (g, amount, cur) in [(spec.id, 10.0, "usd"), (spec.id, 2.5, "USD"), (spec.id, 300.0, "RUB"), (other.id, 99.0, "USD")] {
-            s.insert_external_spend(&new(amount, cur).into_entry(g, Utc::now()).unwrap()).await.unwrap();
+        for (g, amount, cur) in [
+            (spec.id, 10.0, "usd"),
+            (spec.id, 2.5, "USD"),
+            (spec.id, 300.0, "RUB"),
+            (other.id, 99.0, "USD"),
+        ] {
+            s.insert_external_spend(&new(amount, cur).into_entry(g, Utc::now()).unwrap())
+                .await
+                .unwrap();
         }
         assert!(new(-1.0, "USD").into_entry(spec.id, Utc::now()).is_err());
         assert!(new(1.0, "dollars").into_entry(spec.id, Utc::now()).is_err());
 
         let list = s.list_external_spend(spec.id).await.unwrap();
         assert_eq!(list.len(), 3);
-        assert!(list.iter().all(|e| e.goal_id == spec.id && e.category == "ads"));
+        assert!(
+            list.iter()
+                .all(|e| e.goal_id == spec.id && e.category == "ads")
+        );
 
         let facts = s.goal_analytics_facts(spec.id).await.unwrap().unwrap();
         assert_eq!(facts.external.entries, 3);
@@ -627,7 +706,10 @@ mod tests {
         assert_eq!(report.operational.cost.external_usd, 12.5);
         assert!((report.operational.cost.actual_usd - 13.0).abs() < 1e-9);
 
-        let spend = s.goal_spend(spec.id, Utc::now() - chrono::Duration::hours(1)).await.unwrap();
+        let spend = s
+            .goal_spend(spec.id, Utc::now() - chrono::Duration::hours(1))
+            .await
+            .unwrap();
         assert!((spend.total_usd - 13.0).abs() < 1e-9);
         assert_eq!(spend.unconverted_currencies, vec!["RUB".to_string()]);
     }
@@ -640,7 +722,10 @@ mod tests {
         s.update_goal_run(&run).await.unwrap();
         lead(&s, &spec, &run, LeadStage::Interested, true).await;
         lead(&s, &spec, &run, LeadStage::Qualified, true).await;
-        assert!(!s.goal_target_verified(spec.id).await.unwrap(), "agent counter and simulated leads");
+        assert!(
+            !s.goal_target_verified(spec.id).await.unwrap(),
+            "agent counter and simulated leads"
+        );
         lead(&s, &spec, &run, LeadStage::Interested, false).await;
         assert!(!s.goal_target_verified(spec.id).await.unwrap());
         lead(&s, &spec, &run, LeadStage::Qualified, false).await;
@@ -649,6 +734,9 @@ mod tests {
         let (spec, mut run) = goal(&s, "posts_published", 1.0).await;
         run.current = 10.0;
         s.update_goal_run(&run).await.unwrap();
-        assert!(!s.goal_target_verified(spec.id).await.unwrap(), "unverifiable metric");
+        assert!(
+            !s.goal_target_verified(spec.id).await.unwrap(),
+            "unverifiable metric"
+        );
     }
 }

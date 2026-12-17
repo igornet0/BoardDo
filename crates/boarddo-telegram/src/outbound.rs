@@ -69,7 +69,7 @@ impl OutboundTracker {
 
     fn end_send(&self, account_id: TelegramAccountId) {
         if let Some(n) = self.inflight.get(&account_id) {
-            let _ = n.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
+            let _ = n.try_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
                 Some(v.saturating_sub(1))
             });
         }
@@ -83,15 +83,10 @@ impl OutboundTracker {
             return;
         };
         let now = Instant::now();
-        self.sent
-            .retain(|_, at| now.duration_since(*at) < SENT_TTL);
+        self.sent.retain(|_, at| now.duration_since(*at) < SENT_TTL);
         if self.sent.len() > MAX_SENT {
             // Drop oldest half if still oversized.
-            let mut entries: Vec<_> = self
-                .sent
-                .iter()
-                .map(|e| (*e.key(), *e.value()))
-                .collect();
+            let mut entries: Vec<_> = self.sent.iter().map(|e| (*e.key(), *e.value())).collect();
             entries.sort_by_key(|(_, at)| *at);
             let drop_n = entries.len().saturating_sub(MAX_SENT / 2);
             for (key, _) in entries.into_iter().take(drop_n) {

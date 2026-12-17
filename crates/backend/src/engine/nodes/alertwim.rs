@@ -28,16 +28,38 @@ fn text(node: &Node, ctx: &ExecutionContext, key: &str) -> Result<Option<String>
 }
 
 fn flag(node: &Node, key: &str, default: bool) -> bool {
-    node.config.get(key).and_then(Value::as_bool).unwrap_or(default)
+    node.config
+        .get(key)
+        .and_then(Value::as_bool)
+        .unwrap_or(default)
 }
 
-async fn deliver(node: &Node, ctx: &ExecutionContext, alert: &AlertMessage) -> Result<Value, String> {
+async fn deliver(
+    node: &Node,
+    ctx: &ExecutionContext,
+    alert: &AlertMessage,
+) -> Result<Value, String> {
     let launch = flag(node, "launch", true);
     // Explicit connection first (URL + token from the connection registry).
-    if let Some(cid) = node.config.get("connection_id").and_then(Value::as_str).filter(|c| !c.is_empty()) {
+    if let Some(cid) = node
+        .config
+        .get("connection_id")
+        .and_then(Value::as_str)
+        .filter(|c| !c.is_empty())
+    {
         let conn = ctx.connections.resolve(cid).await?;
-        let url = conn.config.get("base_url").and_then(Value::as_str).unwrap_or_default().to_string();
-        let token = conn.credentials.get("token").and_then(Value::as_str).unwrap_or_default().to_string();
+        let url = conn
+            .config
+            .get("base_url")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let token = conn
+            .credentials
+            .get("token")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
         match alertwim::send(&url, &token, alert).await {
             Ok(v) => return Ok(v),
             Err(e) if !launch => return Err(e),
@@ -87,7 +109,9 @@ impl NodeHandler for AlertWimAlertNode {
             }))),
             Err(err) if !flag(node, "fail_on_error", false) => {
                 tracing::warn!(execution_id = %ctx.execution_id, node_id = %node.id, error = %err, "alertwim.alert");
-                Ok(NodeOutput::data(json!({ "delivered": false, "error": err, "message": alert.message })))
+                Ok(NodeOutput::data(
+                    json!({ "delivered": false, "error": err, "message": alert.message }),
+                ))
             }
             Err(err) => Err(format!("alertwim.alert: {err}")),
         }

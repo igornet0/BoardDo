@@ -201,19 +201,36 @@ const INPUT: &[FailureMode] = &[InvalidInput];
 
 static CATALOG: &[ToolDescriptor] = &[
     // ── triggers / data / control (engine nodes) ─────────────────────────
-    node("trigger.manual", caps::HTTP_REQUEST, K::Trigger).read_only().verify(Verification::None),
-    node("trigger.webhook", caps::HTTP_REQUEST, K::Trigger).read_only().verify(Verification::None),
-    node("trigger.schedule", caps::HTTP_REQUEST, K::Trigger).read_only().verify(Verification::None),
-    node("trigger.telegram.user.message_received", caps::HTTP_REQUEST, K::Trigger)
+    node("trigger.manual", caps::HTTP_REQUEST, K::Trigger)
         .read_only()
         .verify(Verification::None),
-    node("data.set", caps::HTTP_REQUEST, K::Data).read_only().verify(Verification::None),
-    node("data.transform", caps::HTTP_REQUEST, K::Data).read_only().verify(Verification::None).fails(INPUT),
+    node("trigger.webhook", caps::HTTP_REQUEST, K::Trigger)
+        .read_only()
+        .verify(Verification::None),
+    node("trigger.schedule", caps::HTTP_REQUEST, K::Trigger)
+        .read_only()
+        .verify(Verification::None),
+    node(
+        "trigger.telegram.user.message_received",
+        caps::HTTP_REQUEST,
+        K::Trigger,
+    )
+    .read_only()
+    .verify(Verification::None),
+    node("data.set", caps::HTTP_REQUEST, K::Data)
+        .read_only()
+        .verify(Verification::None),
+    node("data.transform", caps::HTTP_REQUEST, K::Data)
+        .read_only()
+        .verify(Verification::None)
+        .fails(INPUT),
     node("logic.condition", caps::HTTP_REQUEST, K::Decision)
         .read_only()
         .req(&["expression"])
         .fails(INPUT),
-    node("logic.delay", caps::HTTP_REQUEST, K::Control).read_only().verify(Verification::None),
+    node("logic.delay", caps::HTTP_REQUEST, K::Control)
+        .read_only()
+        .verify(Verification::None),
     node("debug.log", caps::ARTIFACT_WRITE, K::Debug).verify(Verification::None),
     // ── http / web ───────────────────────────────────────────────────────
     node("http.request", caps::HTTP_REQUEST, K::Action)
@@ -229,25 +246,56 @@ static CATALOG: &[ToolDescriptor] = &[
         .req(&["query"])
         .outputs(&["results"])
         .fails(NET),
-    node("web.fetch", caps::WEB_FETCH, K::Action).req(&["url"]).outputs(&["content"]).fails(NET),
-    node("web.open", caps::WEB_FETCH, K::Action).req(&["url"]).fails(NET),
+    node("web.fetch", caps::WEB_FETCH, K::Action)
+        .req(&["url"])
+        .outputs(&["content"])
+        .fails(NET),
+    node("web.open", caps::WEB_FETCH, K::Action)
+        .req(&["url"])
+        .fails(NET),
     node("web.extract", caps::WEB_FETCH, K::Action)
         .model()
         .req(&["instruction", "url"])
         .fails(MODEL),
     // ── ai ───────────────────────────────────────────────────────────────
-    node("ai.chat", caps::AI_GENERATE, K::Ai).model().not_idempotent().fails(MODEL),
-    node("ai.classify", caps::AI_ANALYZE, K::Ai).model().fails(MODEL),
-    node("ai.analyze", caps::AI_ANALYZE, K::Ai).model().fails(MODEL),
-    node("ai.image", caps::AI_GENERATE, K::Ai).model().not_idempotent().fails(MODEL),
-    node("ai.audio", caps::AI_GENERATE, K::Ai).model().not_idempotent().fails(MODEL),
-    node("ai.video", caps::AI_GENERATE, K::Ai).model().not_idempotent().fails(MODEL),
+    node("ai.chat", caps::AI_GENERATE, K::Ai)
+        .model()
+        .not_idempotent()
+        .fails(MODEL),
+    node("ai.classify", caps::AI_ANALYZE, K::Ai)
+        .model()
+        .fails(MODEL),
+    node("ai.analyze", caps::AI_ANALYZE, K::Ai)
+        .model()
+        .fails(MODEL),
+    node("ai.image", caps::AI_GENERATE, K::Ai)
+        .model()
+        .not_idempotent()
+        .fails(MODEL),
+    node("ai.audio", caps::AI_GENERATE, K::Ai)
+        .model()
+        .not_idempotent()
+        .fails(MODEL),
+    node("ai.video", caps::AI_GENERATE, K::Ai)
+        .model()
+        .not_idempotent()
+        .fails(MODEL),
     // Reserved in NodeContracts / planner vocabulary; no executor yet.
-    node("ai.generate", caps::AI_GENERATE, K::Ai).model().unavailable(),
-    node("ai.extract", caps::AI_ANALYZE, K::Ai).model().unavailable(),
-    node("ai.decide", caps::AI_ANALYZE, K::Ai).model().unavailable(),
-    node("ai.plan", caps::AI_ANALYZE, K::Ai).model().unavailable(),
-    node("ai.code", caps::AI_GENERATE, K::Ai).model().unavailable(),
+    node("ai.generate", caps::AI_GENERATE, K::Ai)
+        .model()
+        .unavailable(),
+    node("ai.extract", caps::AI_ANALYZE, K::Ai)
+        .model()
+        .unavailable(),
+    node("ai.decide", caps::AI_ANALYZE, K::Ai)
+        .model()
+        .unavailable(),
+    node("ai.plan", caps::AI_ANALYZE, K::Ai)
+        .model()
+        .unavailable(),
+    node("ai.code", caps::AI_GENERATE, K::Ai)
+        .model()
+        .unavailable(),
     node("human.approval", caps::HTTP_REQUEST, K::Approval).unavailable(),
     node("workflow.composite", caps::WORKFLOW_INVOKE, K::Composite).unavailable(),
     node("agent.run", caps::WORKFLOW_INVOKE, K::Agent).unavailable(),
@@ -271,36 +319,70 @@ static CATALOG: &[ToolDescriptor] = &[
         .not_idempotent()
         .fails(NET_AUTH),
     // ── telegram user account ────────────────────────────────────────────
-    node("telegram.user.send_message", caps::TELEGRAM_WRITE, K::Action)
-        .external()
-        .not_idempotent()
-        .fails(NET_AUTH),
-    node("telegram.user.forward_message", caps::TELEGRAM_WRITE, K::Action)
-        .external()
-        .not_idempotent()
-        .fails(NET_AUTH),
-    node("telegram.user.edit_message", caps::TELEGRAM_WRITE, K::Action)
-        .external()
-        .fails(NET_AUTH),
-    node("telegram.user.get_chat_members", caps::TELEGRAM_READ, K::Action)
-        .read_only()
-        .fails(NET_AUTH),
-    node("telegram.user.delete_messages", caps::TELEGRAM_WRITE, K::Action)
-        .external()
-        .irreversible()
-        .fails(NET_AUTH),
+    node(
+        "telegram.user.send_message",
+        caps::TELEGRAM_WRITE,
+        K::Action,
+    )
+    .external()
+    .not_idempotent()
+    .fails(NET_AUTH),
+    node(
+        "telegram.user.forward_message",
+        caps::TELEGRAM_WRITE,
+        K::Action,
+    )
+    .external()
+    .not_idempotent()
+    .fails(NET_AUTH),
+    node(
+        "telegram.user.edit_message",
+        caps::TELEGRAM_WRITE,
+        K::Action,
+    )
+    .external()
+    .fails(NET_AUTH),
+    node(
+        "telegram.user.get_chat_members",
+        caps::TELEGRAM_READ,
+        K::Action,
+    )
+    .read_only()
+    .fails(NET_AUTH),
+    node(
+        "telegram.user.delete_messages",
+        caps::TELEGRAM_WRITE,
+        K::Action,
+    )
+    .external()
+    .irreversible()
+    .fails(NET_AUTH),
     // ── projecthub extension ─────────────────────────────────────────────
-    node("projecthub.projects", caps::GITHUB_READ, K::Action).read_only().fails(NET),
-    node("projecthub.project", caps::GITHUB_READ, K::Action).read_only().fails(NET),
-    node("projecthub.brdd", caps::GITHUB_READ, K::Action).read_only().fails(NET),
-    node("projecthub.code", caps::GITHUB_READ, K::Action).read_only().fails(NET),
-    node("projecthub.git", caps::GITHUB_READ, K::Action).read_only().fails(NET),
-    node("projecthub.tasks", caps::GITHUB_READ, K::Action).read_only().fails(NET),
+    node("projecthub.projects", caps::GITHUB_READ, K::Action)
+        .read_only()
+        .fails(NET),
+    node("projecthub.project", caps::GITHUB_READ, K::Action)
+        .read_only()
+        .fails(NET),
+    node("projecthub.brdd", caps::GITHUB_READ, K::Action)
+        .read_only()
+        .fails(NET),
+    node("projecthub.code", caps::GITHUB_READ, K::Action)
+        .read_only()
+        .fails(NET),
+    node("projecthub.git", caps::GITHUB_READ, K::Action)
+        .read_only()
+        .fails(NET),
+    node("projecthub.tasks", caps::GITHUB_READ, K::Action)
+        .read_only()
+        .fails(NET),
     node("projecthub.task.create", caps::GITHUB_WRITE, K::Action)
         .external()
         .not_idempotent()
         .fails(NET),
-    node("projecthub.task.update", caps::GITHUB_WRITE, K::Action).external().fails(NET),
+    node("projecthub.task.update", caps::GITHUB_WRITE, K::Action)
+        .external()
+        .fails(NET),
     node("projecthub.github", caps::GITHUB_WRITE, K::Action)
         .external()
         .not_idempotent()
@@ -317,59 +399,130 @@ static CATALOG: &[ToolDescriptor] = &[
         .fails(NET),
     // ── memory / analytics (gateway) ─────────────────────────────────────
     gw("memory.write", caps::ARTIFACT_WRITE).aliases(&["memory.save"]),
-    gw("memory.read", caps::ARTIFACT_WRITE).read_only().verify(Verification::None),
+    gw("memory.read", caps::ARTIFACT_WRITE)
+        .read_only()
+        .verify(Verification::None),
     gw("analytics.record_lead", caps::RESEARCH_WRITE).not_idempotent(),
     gw("analytics.record_progress", caps::RESEARCH_WRITE).not_idempotent(),
     // ── workflows / plans ────────────────────────────────────────────────
     gw("workflow.list", caps::WORKFLOW_EDIT).read_only(),
-    gw("workflow.get", caps::WORKFLOW_EDIT).read_only().fails(LOOKUP),
-    gw("workflow.create", caps::WORKFLOW_EDIT).not_idempotent().fails(INPUT),
+    gw("workflow.get", caps::WORKFLOW_EDIT)
+        .read_only()
+        .fails(LOOKUP),
+    gw("workflow.create", caps::WORKFLOW_EDIT)
+        .not_idempotent()
+        .fails(INPUT),
     gw("workflow.update", caps::WORKFLOW_EDIT).fails(LOOKUP),
-    gw("workflow.validate", caps::WORKFLOW_EDIT).read_only().fails(LOOKUP),
-    gw("workflow.run", caps::WORKFLOW_INVOKE).not_idempotent().fails(LOOKUP),
+    gw("workflow.validate", caps::WORKFLOW_EDIT)
+        .read_only()
+        .fails(LOOKUP),
+    gw("workflow.run", caps::WORKFLOW_INVOKE)
+        .not_idempotent()
+        .fails(LOOKUP),
     gw("workflow.activate", caps::WORKFLOW_INVOKE).fails(LOOKUP),
-    gw("workflow.get_execution", caps::WORKFLOW_INVOKE).read_only().fails(LOOKUP),
-    gw("workflow.list_executions", caps::WORKFLOW_INVOKE).read_only().fails(LOOKUP),
-    gw("scenario.apply_ops", caps::WORKFLOW_EDIT).req(&["ops"]).fails(INPUT),
-    gw("goal.propose_plan", caps::WORKFLOW_EDIT).no_action().model().fails(MODEL),
+    gw("workflow.get_execution", caps::WORKFLOW_INVOKE)
+        .read_only()
+        .fails(LOOKUP),
+    gw("workflow.list_executions", caps::WORKFLOW_INVOKE)
+        .read_only()
+        .fails(LOOKUP),
+    gw("scenario.apply_ops", caps::WORKFLOW_EDIT)
+        .req(&["ops"])
+        .fails(INPUT),
+    gw("goal.propose_plan", caps::WORKFLOW_EDIT)
+        .no_action()
+        .model()
+        .fails(MODEL),
     gw("goal.materialize_plan", caps::WORKFLOW_EDIT).not_idempotent(),
     gw("campaign.bootstrap_plan", caps::WORKFLOW_EDIT).no_action(),
     // ── connections ──────────────────────────────────────────────────────
     gw("connection.list", caps::ARTIFACT_WRITE).read_only(),
-    gw("connection.test", caps::ARTIFACT_WRITE).read_only().fails(NET_AUTH),
+    gw("connection.test", caps::ARTIFACT_WRITE)
+        .read_only()
+        .fails(NET_AUTH),
     gw("telegram.accounts.list", caps::ARTIFACT_WRITE).read_only(),
     // ── research ─────────────────────────────────────────────────────────
-    gw("research.search", caps::RESEARCH_WRITE).cost(CostClass::External).fails(NET),
-    gw("research.fetch", caps::RESEARCH_WRITE).no_action().req(&["url"]).fails(NET),
-    gw("research.note", caps::RESEARCH_WRITE).not_idempotent().req(&["content"]),
-    gw("research.competitors", caps::RESEARCH_WRITE).model().fails(MODEL),
-    gw("research.audience", caps::RESEARCH_WRITE).model().fails(MODEL),
-    gw("research.pains", caps::RESEARCH_WRITE).model().fails(MODEL),
+    gw("research.search", caps::RESEARCH_WRITE)
+        .cost(CostClass::External)
+        .fails(NET),
+    gw("research.fetch", caps::RESEARCH_WRITE)
+        .no_action()
+        .req(&["url"])
+        .fails(NET),
+    gw("research.note", caps::RESEARCH_WRITE)
+        .not_idempotent()
+        .req(&["content"]),
+    gw("research.competitors", caps::RESEARCH_WRITE)
+        .model()
+        .fails(MODEL),
+    gw("research.audience", caps::RESEARCH_WRITE)
+        .model()
+        .fails(MODEL),
+    gw("research.pains", caps::RESEARCH_WRITE)
+        .model()
+        .fails(MODEL),
     // ── content / ideas / strategy ───────────────────────────────────────
-    gw("idea.generate", caps::ARTIFACT_WRITE).model().not_idempotent().fails(MODEL),
+    gw("idea.generate", caps::ARTIFACT_WRITE)
+        .model()
+        .not_idempotent()
+        .fails(MODEL),
     gw("idea.expand", caps::ARTIFACT_WRITE).model().fails(MODEL),
-    gw("idea.combine", caps::ARTIFACT_WRITE).model().fails(MODEL),
-    gw("idea.validate", caps::ARTIFACT_WRITE).model().fails(MODEL),
-    gw("idea.research", caps::ARTIFACT_WRITE).model().fails(MODEL),
-    gw("strategy.create", caps::ARTIFACT_WRITE).model().not_idempotent().fails(MODEL),
-    gw("strategy.update", caps::ARTIFACT_WRITE).model().fails(MODEL),
-    gw("brief.create", caps::ARTIFACT_WRITE).model().not_idempotent().fails(MODEL),
+    gw("idea.combine", caps::ARTIFACT_WRITE)
+        .model()
+        .fails(MODEL),
+    gw("idea.validate", caps::ARTIFACT_WRITE)
+        .model()
+        .fails(MODEL),
+    gw("idea.research", caps::ARTIFACT_WRITE)
+        .model()
+        .fails(MODEL),
+    gw("strategy.create", caps::ARTIFACT_WRITE)
+        .model()
+        .not_idempotent()
+        .fails(MODEL),
+    gw("strategy.update", caps::ARTIFACT_WRITE)
+        .model()
+        .fails(MODEL),
+    gw("brief.create", caps::ARTIFACT_WRITE)
+        .model()
+        .not_idempotent()
+        .fails(MODEL),
     gw("content.create", caps::ARTIFACT_WRITE)
         .aliases(&["content.write"])
         .model()
         .not_idempotent()
         .fails(MODEL),
-    gw("content.rewrite", caps::ARTIFACT_WRITE).model().fails(MODEL),
-    gw("content.expand", caps::ARTIFACT_WRITE).model().fails(MODEL),
-    gw("content.shorten", caps::ARTIFACT_WRITE).model().fails(MODEL),
-    gw("content.adapt", caps::ARTIFACT_WRITE).model().fails(MODEL),
-    gw("content.translate", caps::ARTIFACT_WRITE).model().fails(MODEL),
-    gw("content.critique", caps::ARTIFACT_WRITE).model().fails(MODEL),
-    gw("content.fact_check", caps::ARTIFACT_WRITE).model().fails(MODEL),
+    gw("content.rewrite", caps::ARTIFACT_WRITE)
+        .model()
+        .fails(MODEL),
+    gw("content.expand", caps::ARTIFACT_WRITE)
+        .model()
+        .fails(MODEL),
+    gw("content.shorten", caps::ARTIFACT_WRITE)
+        .model()
+        .fails(MODEL),
+    gw("content.adapt", caps::ARTIFACT_WRITE)
+        .model()
+        .fails(MODEL),
+    gw("content.translate", caps::ARTIFACT_WRITE)
+        .model()
+        .fails(MODEL),
+    gw("content.critique", caps::ARTIFACT_WRITE)
+        .model()
+        .fails(MODEL),
+    gw("content.fact_check", caps::ARTIFACT_WRITE)
+        .model()
+        .fails(MODEL),
     gw("content.create_draft", caps::ARTIFACT_WRITE).not_idempotent(),
-    gw("content.variant", caps::ARTIFACT_WRITE).model().not_idempotent().fails(MODEL),
+    gw("content.variant", caps::ARTIFACT_WRITE)
+        .model()
+        .not_idempotent()
+        .fails(MODEL),
     gw("analytics.read", caps::ARTIFACT_WRITE).read_only(),
-    gw("insight.create", caps::ARTIFACT_WRITE).model().not_idempotent().fails(MODEL),
+    gw("insight.create", caps::ARTIFACT_WRITE)
+        .model()
+        .not_idempotent()
+        .fails(MODEL),
     gw("analytics.analyze", caps::ARTIFACT_WRITE).unavailable(),
     gw("experiment.create", caps::ARTIFACT_WRITE).unavailable(),
     gw("experiment.evaluate", caps::ARTIFACT_WRITE).unavailable(),
@@ -378,16 +531,24 @@ static CATALOG: &[ToolDescriptor] = &[
         .not_idempotent()
         .req(&["prompt|text"])
         .fails(MODEL),
-    gw("asset.attach", caps::ARTIFACT_WRITE).req(&["uri"]).fails(INPUT),
+    gw("asset.attach", caps::ARTIFACT_WRITE)
+        .req(&["uri"])
+        .fails(INPUT),
     // ── publishing ───────────────────────────────────────────────────────
-    gw("publish.prepare", caps::ARTIFACT_WRITE).req(&["content_id"]).fails(LOOKUP),
+    gw("publish.prepare", caps::ARTIFACT_WRITE)
+        .req(&["content_id"])
+        .fails(LOOKUP),
     gw("publish.send", caps::TELEGRAM_WRITE)
         .external()
         .not_idempotent()
         .req(&["content_id"])
         .fails(NET_AUTH),
-    gw("publish.schedule", caps::TELEGRAM_WRITE).not_idempotent().fails(LOOKUP),
-    gw("publisher.telegram.prepare", caps::ARTIFACT_WRITE).req(&["content_id"]).fails(LOOKUP),
+    gw("publish.schedule", caps::TELEGRAM_WRITE)
+        .not_idempotent()
+        .fails(LOOKUP),
+    gw("publisher.telegram.prepare", caps::ARTIFACT_WRITE)
+        .req(&["content_id"])
+        .fails(LOOKUP),
     gw("publisher.telegram.send", caps::TELEGRAM_WRITE)
         .aliases(&["telegram.publish"])
         .external()
@@ -395,9 +556,13 @@ static CATALOG: &[ToolDescriptor] = &[
         .req(&["content_id"])
         .fails(NET_AUTH),
     // ── leads / CRM ──────────────────────────────────────────────────────
-    gw("lead.create", caps::RESEARCH_WRITE).not_idempotent().fails(INPUT),
+    gw("lead.create", caps::RESEARCH_WRITE)
+        .not_idempotent()
+        .fails(INPUT),
     gw("lead.update", caps::RESEARCH_WRITE).fails(LOOKUP),
-    gw("lead.score", caps::RESEARCH_WRITE).no_action().fails(LOOKUP),
+    gw("lead.score", caps::RESEARCH_WRITE)
+        .no_action()
+        .fails(LOOKUP),
     gw("conversation.classify", caps::RESEARCH_WRITE).no_action(),
     gw("marketing.simulate_inbound", caps::RESEARCH_WRITE).not_idempotent(),
     gw("analytics.campaign_metrics", caps::RESEARCH_WRITE)
@@ -420,14 +585,25 @@ static CATALOG: &[ToolDescriptor] = &[
         .fails(LOOKUP),
     gw("telegram.create_message_draft", caps::RESEARCH_WRITE)
         .req(&["campaign_id", "channel", "text"])
-        .opt(&["lead_id", "community_id", "rationale", "reply_to_message_id"])
+        .opt(&[
+            "lead_id",
+            "community_id",
+            "rationale",
+            "reply_to_message_id",
+        ])
         .fails(LOOKUP),
     gw("telegram.process_incoming", caps::TELEGRAM_READ)
         .req(&["connection_id"])
         .fails(NET_AUTH),
     gw("crm.update_lead", caps::RESEARCH_WRITE)
         .req(&["lead_id"])
-        .opt(&["stage", "note", "add_restrictions", "opt_out", "idempotency_key"])
+        .opt(&[
+            "stage",
+            "note",
+            "add_restrictions",
+            "opt_out",
+            "idempotency_key",
+        ])
         .fails(LOOKUP),
     gw("crm.get_outreach_metrics", caps::RESEARCH_WRITE)
         .read_only()
@@ -444,21 +620,30 @@ static CATALOG: &[ToolDescriptor] = &[
         .model()
         .not_idempotent()
         .fails(MODEL),
-    gw("tool.update", caps::TOOL_BUILD).aliases(&["update_tool"]).fails(LOOKUP),
+    gw("tool.update", caps::TOOL_BUILD)
+        .aliases(&["update_tool"])
+        .fails(LOOKUP),
     gw("tool.test", caps::TOOL_BUILD)
         .aliases(&["python.validate", "test_tool"])
         .fails(LOOKUP),
     gw("tool.delete", caps::TOOL_BUILD)
         .aliases(&["delete_tool"])
         .fails(LOOKUP),
-    gw("tool.find", caps::TOOL_BUILD).aliases(&["find_tools"]).read_only(),
+    gw("tool.find", caps::TOOL_BUILD)
+        .aliases(&["find_tools"])
+        .read_only(),
     // `tool.run` is both a graph node and a gateway tool; one entry.
     tool("tool.run", caps::TOOL_EXECUTE, K::Action, ToolSource::Node)
         .aliases(&["python.run", "run_tool"])
         .not_idempotent()
         .fails(&[Timeout, InvalidInput, NotFound]),
-    gw("tool.list", caps::TOOL_EXECUTE).aliases(&["list_tools"]).read_only(),
-    gw("tool.get", caps::TOOL_EXECUTE).aliases(&["get_tool"]).read_only().fails(LOOKUP),
+    gw("tool.list", caps::TOOL_EXECUTE)
+        .aliases(&["list_tools"])
+        .read_only(),
+    gw("tool.get", caps::TOOL_EXECUTE)
+        .aliases(&["get_tool"])
+        .read_only()
+        .fails(LOOKUP),
 ];
 
 pub fn all_tools() -> &'static [ToolDescriptor] {
@@ -503,11 +688,19 @@ pub fn verify_result(d: &ToolDescriptor, result: &Value) -> Result<(), String> {
             let Some(obj) = result.as_object() else {
                 return Err(format!("`{}` returned a non-object result", d.type_id));
             };
-            let missing: Vec<&str> = keys.iter().copied().filter(|k| !obj.contains_key(*k)).collect();
+            let missing: Vec<&str> = keys
+                .iter()
+                .copied()
+                .filter(|k| !obj.contains_key(*k))
+                .collect();
             if missing.is_empty() {
                 Ok(())
             } else {
-                Err(format!("`{}` result lacks {}", d.type_id, missing.join(", ")))
+                Err(format!(
+                    "`{}` result lacks {}",
+                    d.type_id,
+                    missing.join(", ")
+                ))
             }
         }
     }
@@ -561,17 +754,33 @@ pub fn classify_failure(msg: &str) -> FailureMode {
     let any = |needles: &[&str]| needles.iter().any(|n| m.contains(n));
     if any(&["timeout", "timed out", "deadline exceeded"]) || has_code(&m, "408") {
         FailureMode::Timeout
-    } else if any(&["rate limit", "rate_limit", "too many requests", "flood"]) || has_code(&m, "429") {
+    } else if any(&["rate limit", "rate_limit", "too many requests", "flood"])
+        || has_code(&m, "429")
+    {
         FailureMode::RateLimited
-    } else if any(&["unauthor", "forbidden", "permission denied", "auth", "access denied"])
-        || has_code(&m, "401")
+    } else if any(&[
+        "unauthor",
+        "forbidden",
+        "permission denied",
+        "auth",
+        "access denied",
+    ]) || has_code(&m, "401")
         || has_code(&m, "403")
     {
         FailureMode::Auth
-    } else if any(&["not found", "not_found", "no such"]) || has_code(&m, "404") || has_code(&m, "410") {
+    } else if any(&["not found", "not_found", "no such"])
+        || has_code(&m, "404")
+        || has_code(&m, "410")
+    {
         FailureMode::NotFound
-    } else if any(&["invalid", "missing", "required", "bad request", "malformed", "parse"])
-        || has_code(&m, "400")
+    } else if any(&[
+        "invalid",
+        "missing",
+        "required",
+        "bad request",
+        "malformed",
+        "parse",
+    ]) || has_code(&m, "400")
         || has_code(&m, "422")
     {
         FailureMode::InvalidInput
@@ -657,7 +866,9 @@ mod tests {
     fn only_refusals_are_known_to_have_no_effect() {
         assert!(failure_had_no_effect(classify_failure("HTTP 429")));
         assert!(failure_had_no_effect(classify_failure("chat not found")));
-        assert!(!failure_had_no_effect(classify_failure("request timed out")));
+        assert!(!failure_had_no_effect(classify_failure(
+            "request timed out"
+        )));
         assert!(!failure_had_no_effect(classify_failure("connection reset")));
     }
 
@@ -850,7 +1061,11 @@ mod tests {
             for tool in &t.tools {
                 let d = lookup_tool(&tool.type_id)
                     .unwrap_or_else(|| panic!("template tool `{}` not catalogued", tool.type_id));
-                assert!(d.available, "template tool `{}` has no executor", tool.type_id);
+                assert!(
+                    d.available,
+                    "template tool `{}` has no executor",
+                    tool.type_id
+                );
             }
         }
     }
@@ -874,7 +1089,12 @@ mod tests {
             let d = lookup_tool(id).unwrap();
             assert!(d.irreversible && !d.idempotent, "{id}");
         }
-        assert!(CATALOG.iter().filter(|d| d.irreversible).all(|d| !d.idempotent));
+        assert!(
+            CATALOG
+                .iter()
+                .filter(|d| d.irreversible)
+                .all(|d| !d.idempotent)
+        );
     }
 
     #[test]
@@ -903,10 +1123,16 @@ mod tests {
     #[test]
     fn required_inputs_alternatives_and_blanks() {
         let http = lookup_tool("http.request").unwrap();
-        assert_eq!(missing_required_inputs(http, &json!({})), vec!["url or connection_id"]);
+        assert_eq!(
+            missing_required_inputs(http, &json!({})),
+            vec!["url or connection_id"]
+        );
         assert!(missing_required_inputs(http, &json!({"connection_id": "c"})).is_empty());
         assert!(missing_required_inputs(http, &json!({"url": "https://x"})).is_empty());
-        assert_eq!(missing_required_inputs(http, &json!({"url": "  ", "connection_id": null})).len(), 1);
+        assert_eq!(
+            missing_required_inputs(http, &json!({"url": "  ", "connection_id": null})).len(),
+            1
+        );
 
         let create = lookup_tool("python.create").unwrap();
         assert_eq!(
@@ -922,7 +1148,11 @@ mod tests {
     fn verification_modes() {
         let http = lookup_tool("http.request").unwrap();
         assert!(verify_result(http, &json!({"status": 200})).is_ok());
-        assert!(verify_result(http, &json!({"body": ""})).unwrap_err().contains("status"));
+        assert!(
+            verify_result(http, &json!({"body": ""}))
+                .unwrap_err()
+                .contains("status")
+        );
         assert!(verify_result(http, &json!("x")).is_err());
         let chat = lookup_tool("ai.chat").unwrap();
         assert!(verify_result(chat, &Value::Null).is_err());
@@ -950,14 +1180,26 @@ mod tests {
 
     #[test]
     fn failure_classification() {
-        assert_eq!(classify_failure("request timed out after 30s"), FailureMode::Timeout);
-        assert_eq!(classify_failure("rate limited (HTTP 429) for x"), FailureMode::RateLimited);
+        assert_eq!(
+            classify_failure("request timed out after 30s"),
+            FailureMode::Timeout
+        );
+        assert_eq!(
+            classify_failure("rate limited (HTTP 429) for x"),
+            FailureMode::RateLimited
+        );
         assert_eq!(classify_failure("HTTP 403: {}"), FailureMode::Auth);
         assert_eq!(classify_failure("HTTP 404: nope"), FailureMode::NotFound);
-        assert_eq!(classify_failure("missing chat_id"), FailureMode::InvalidInput);
+        assert_eq!(
+            classify_failure("missing chat_id"),
+            FailureMode::InvalidInput
+        );
         assert_eq!(classify_failure("connection reset"), FailureMode::Upstream);
         // Digits inside a longer number are not status codes.
-        assert_eq!(classify_failure("order 14290 failed"), FailureMode::Upstream);
+        assert_eq!(
+            classify_failure("order 14290 failed"),
+            FailureMode::Upstream
+        );
     }
 
     #[test]
@@ -967,13 +1209,19 @@ mod tests {
         let err = verify_success(alert, &soft).unwrap_err();
         assert!(err.reason.contains("window closed"), "{err}");
         assert!(verify_success(alert, &json!({"delivered": true})).is_ok());
-        assert_eq!(reported_failure(&json!({"ok": false})).as_deref(), Some("reported ok=false"));
+        assert_eq!(
+            reported_failure(&json!({"ok": false})).as_deref(),
+            Some("reported ok=false")
+        );
         assert_eq!(
             reported_failure(&json!({"ok": false, "message": "401 from api"})).as_deref(),
             Some("401 from api")
         );
         // Describing another run's error is data, not a failure.
-        assert_eq!(reported_failure(&json!({"status": "failed", "error": "x"})), None);
+        assert_eq!(
+            reported_failure(&json!({"status": "failed", "error": "x"})),
+            None
+        );
         // Tools without verification are never inspected.
         let log = lookup_tool("debug.log").unwrap();
         assert!(verify_success(log, &json!({"ok": false})).is_ok());
@@ -989,6 +1237,9 @@ mod tests {
         assert!(VerificationFailure::new(search, "HTTP 503").retryable);
         assert!(!VerificationFailure::new(search, "HTTP 401").retryable);
         let shape = verify_success(http, &json!({"body": ""})).unwrap_err();
-        assert!(shape.to_string().starts_with("verification failed:"), "{shape}");
+        assert!(
+            shape.to_string().starts_with("verification failed:"),
+            "{shape}"
+        );
     }
 }

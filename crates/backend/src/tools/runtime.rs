@@ -26,7 +26,9 @@ pub const PACKAGES: &[(&str, &str)] = &[
 const SETTING_KEY: &str = "tools:python";
 /// Standard modules a healthy interpreter must import (builds with a broken
 /// libexpat / OpenSSL / sqlite exist — e.g. pyexpat failing breaks xml and pip).
-const HEALTH_MODULES: &[&str] = &["pyexpat", "ssl", "sqlite3", "decimal", "zlib", "hashlib", "json", "csv"];
+const HEALTH_MODULES: &[&str] = &[
+    "pyexpat", "ssl", "sqlite3", "decimal", "zlib", "hashlib", "json", "csv",
+];
 const MIN_VERSION: (u32, u32) = (3, 8);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 const PIP_TIMEOUT: Duration = Duration::from_secs(900);
@@ -56,7 +58,12 @@ impl Interpreter {
     }
 
     pub fn label(&self) -> String {
-        let installed: Vec<&str> = self.packages.iter().filter(|(_, ok)| **ok).map(|(k, _)| k.as_str()).collect();
+        let installed: Vec<&str> = self
+            .packages
+            .iter()
+            .filter(|(_, ok)| **ok)
+            .map(|(k, _)| k.as_str())
+            .collect();
         if installed.is_empty() {
             format!("Python {} (standard library only)", self.version)
         } else {
@@ -97,7 +104,11 @@ pub fn venv_dir() -> Option<PathBuf> {
 }
 
 fn venv_python(dir: &Path) -> PathBuf {
-    if cfg!(windows) { dir.join("Scripts").join("python.exe") } else { dir.join("bin").join("python") }
+    if cfg!(windows) {
+        dir.join("Scripts").join("python.exe")
+    } else {
+        dir.join("bin").join("python")
+    }
 }
 
 /// Load the stored choice; fall back to auto-detection.
@@ -113,10 +124,16 @@ pub async fn init(storage: &Storage, data_dir: &Path) {
         .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
         .and_then(|v| v["path"].as_str().map(PathBuf::from));
     let chosen = match stored {
-        Some(path) => match tokio::task::spawn_blocking(move || probe(&path)).await.ok().flatten() {
+        Some(path) => match tokio::task::spawn_blocking(move || probe(&path))
+            .await
+            .ok()
+            .flatten()
+        {
             Some(i) => Some(i),
             None => {
-                tracing::warn!("tools.python: the chosen interpreter no longer works — auto-detecting");
+                tracing::warn!(
+                    "tools.python: the chosen interpreter no longer works — auto-detecting"
+                );
                 None
             }
         },
@@ -173,7 +190,11 @@ pub fn candidates() -> Vec<Interpreter> {
         paths.push(PathBuf::from(format!("python3.{minor}")));
     }
     paths.push(PathBuf::from("python3"));
-    for fixed in ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"] {
+    for fixed in [
+        "/opt/homebrew/bin/python3",
+        "/usr/local/bin/python3",
+        "/usr/bin/python3",
+    ] {
         paths.push(PathBuf::from(fixed));
     }
 
@@ -186,7 +207,10 @@ pub fn candidates() -> Vec<Interpreter> {
             continue;
         }
         let Some(i) = probe(&p) else { continue };
-        if !found.iter().any(|f| f.executable == i.executable && f.prefix == i.prefix) {
+        if !found
+            .iter()
+            .any(|f| f.executable == i.executable && f.prefix == i.prefix)
+        {
             found.push(i);
         }
     }
@@ -238,8 +262,16 @@ pub fn probe(path: &Path) -> Option<Interpreter> {
     let mut out = String::new();
     std::io::Read::read_to_string(child.stdout.as_mut()?, &mut out).ok()?;
     let v: Value = serde_json::from_str(out.lines().last()?.trim()).ok()?;
-    let ver: Vec<u32> = v["v"].as_array()?.iter().filter_map(|x| x.as_u64().map(|n| n as u32)).collect();
-    let tuple = (*ver.first()?, *ver.get(1)?, ver.get(2).copied().unwrap_or(0));
+    let ver: Vec<u32> = v["v"]
+        .as_array()?
+        .iter()
+        .filter_map(|x| x.as_u64().map(|n| n as u32))
+        .collect();
+    let tuple = (
+        *ver.first()?,
+        *ver.get(1)?,
+        ver.get(2).copied().unwrap_or(0),
+    );
     if (tuple.0, tuple.1) < MIN_VERSION {
         return None;
     }
@@ -259,7 +291,11 @@ pub fn probe(path: &Path) -> Option<Interpreter> {
     });
     let broken = v["broken"]
         .as_array()
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default();
     Some(Interpreter {
         path: path.to_path_buf(),
@@ -283,12 +319,25 @@ pub async fn select(storage: &Storage, path: Option<PathBuf>) -> Result<Interpre
                 .await
                 .ok()
                 .flatten()
-                .ok_or_else(|| format!("`{shown}` is not a working Python ≥ {}.{}", MIN_VERSION.0, MIN_VERSION.1))?
+                .ok_or_else(|| {
+                    format!(
+                        "`{shown}` is not a working Python ≥ {}.{}",
+                        MIN_VERSION.0, MIN_VERSION.1
+                    )
+                })?
         }
-        None => tokio::task::spawn_blocking(auto).await.ok().flatten().ok_or("no Python 3 found")?,
+        None => tokio::task::spawn_blocking(auto)
+            .await
+            .ok()
+            .flatten()
+            .ok_or("no Python 3 found")?,
     };
     // An empty setting means "detect again on every start".
-    let raw = if automatic { String::new() } else { serde_json::json!({ "path": chosen.path }).to_string() };
+    let raw = if automatic {
+        String::new()
+    } else {
+        serde_json::json!({ "path": chosen.path }).to_string()
+    };
     storage
         .set_node_state(SETTING_KEY, &raw, Utc::now())
         .await
@@ -300,7 +349,11 @@ pub async fn select(storage: &Storage, path: Option<PathBuf>) -> Result<Interpre
 
 /// Create (or update) the BoardDo tools venv from `base` and install the
 /// allowlisted packages; the venv becomes the tools interpreter.
-pub async fn create_venv(storage: &Storage, base: Option<PathBuf>, packages: Vec<String>) -> Result<Value, String> {
+pub async fn create_venv(
+    storage: &Storage,
+    base: Option<PathBuf>,
+    packages: Vec<String>,
+) -> Result<Value, String> {
     let dir = venv_dir().ok_or("tools runtime is not initialised")?;
     let base = match base {
         Some(b) => b,
@@ -314,7 +367,16 @@ pub async fn create_venv(storage: &Storage, base: Option<PathBuf>, packages: Vec
                 .iter()
                 .find(|(pip, import)| *pip == p || *import == p)
                 .map(|(pip, _)| pip.to_string())
-                .ok_or_else(|| format!("`{p}` is not an allowed package ({})", PACKAGES.iter().map(|(p, _)| *p).collect::<Vec<_>>().join(", ")))
+                .ok_or_else(|| {
+                    format!(
+                        "`{p}` is not an allowed package ({})",
+                        PACKAGES
+                            .iter()
+                            .map(|(p, _)| *p)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                })
         })
         .collect::<Result<_, _>>()?;
 
@@ -337,10 +399,22 @@ pub async fn create_venv(storage: &Storage, base: Option<PathBuf>, packages: Vec
     let python = venv_python(&dir);
     // A venv without pip (an earlier failed attempt) is rebuilt.
     let has_pip = python.exists()
-        && run(&python, &["-m".into(), "pip".into(), "--version".into()], Duration::from_secs(60)).await.is_ok();
+        && run(
+            &python,
+            &["-m".into(), "pip".into(), "--version".into()],
+            Duration::from_secs(60),
+        )
+        .await
+        .is_ok();
     if !has_pip {
         let _ = tokio::fs::remove_dir_all(&dir).await;
-        match run(&base, &["-m".into(), "venv".into(), dir.display().to_string()], Duration::from_secs(180)).await {
+        match run(
+            &base,
+            &["-m".into(), "venv".into(), dir.display().to_string()],
+            Duration::from_secs(180),
+        )
+        .await
+        {
             Ok(out) => log.push(out),
             Err(e) => {
                 let _ = tokio::fs::remove_dir_all(&dir).await;
@@ -349,13 +423,30 @@ pub async fn create_venv(storage: &Storage, base: Option<PathBuf>, packages: Vec
         }
     }
     if !pip_names.is_empty() {
-        let mut args = vec!["-m".into(), "pip".into(), "install".into(), "--disable-pip-version-check".into(), "--upgrade".into()];
+        let mut args = vec![
+            "-m".into(),
+            "pip".into(),
+            "install".into(),
+            "--disable-pip-version-check".into(),
+            "--upgrade".into(),
+        ];
         args.extend(pip_names.iter().cloned());
         log.push(run(&python, &args, PIP_TIMEOUT).await?);
     }
     let interpreter = select(storage, Some(python)).await?;
-    let tail: String = log.join("\n").lines().rev().take(15).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
-    Ok(serde_json::json!({ "interpreter": interpreter, "venv": dir, "installed": pip_names, "log": tail }))
+    let tail: String = log
+        .join("\n")
+        .lines()
+        .rev()
+        .take(15)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok(
+        serde_json::json!({ "interpreter": interpreter, "venv": dir, "installed": pip_names, "log": tail }),
+    )
 }
 
 async fn run(program: &Path, args: &[String], timeout: Duration) -> Result<String, String> {
@@ -368,12 +459,28 @@ async fn run(program: &Path, args: &[String], timeout: Duration) -> Result<Strin
         .await
         .map_err(|_| format!("`{} {}` timed out", program.display(), args.join(" ")))?
         .map_err(|e| format!("cannot run {}: {e}", program.display()))?;
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
     if out.status.success() {
         Ok(text)
     } else {
-        let tail: String = text.lines().rev().take(12).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
-        Err(format!("`{} {}` failed:\n{tail}", program.display(), args.join(" ")))
+        let tail: String = text
+            .lines()
+            .rev()
+            .take(12)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join("\n");
+        Err(format!(
+            "`{} {}` failed:\n{tail}",
+            program.display(),
+            args.join(" ")
+        ))
     }
 }
 
@@ -414,17 +521,37 @@ mod tests {
 
     #[test]
     fn newest_wins_then_packages_then_venv() {
-        let picked = pick_newest(vec![interp((3, 8, 0), 4, false), interp((3, 14, 7), 0, false), interp((3, 13, 1), 3, false)]).unwrap();
+        let picked = pick_newest(vec![
+            interp((3, 8, 0), 4, false),
+            interp((3, 14, 7), 0, false),
+            interp((3, 13, 1), 3, false),
+        ])
+        .unwrap();
         assert_eq!(picked.version, "3.14.7");
-        let picked = pick_newest(vec![interp((3, 14, 7), 0, false), interp((3, 14, 7), 2, true)]).unwrap();
+        let picked = pick_newest(vec![
+            interp((3, 14, 7), 0, false),
+            interp((3, 14, 7), 2, true),
+        ])
+        .unwrap();
         assert!(picked.venv);
         assert!(pick_newest(vec![]).is_none());
         // A broken newest build loses to a healthy older one.
         let mut broken = interp((3, 14, 7), 0, false);
         broken.broken = vec!["pyexpat: Symbol not found".into()];
-        assert_eq!(pick_newest(vec![broken, interp((3, 13, 1), 3, false)]).unwrap().version, "3.13.1");
-        assert_eq!(interp((3, 14, 7), 0, false).label(), "Python 3.14.7 (standard library only)");
-        assert_eq!(interp((3, 13, 1), 2, false).label(), "Python 3.13.1 with numpy, pandas");
+        assert_eq!(
+            pick_newest(vec![broken, interp((3, 13, 1), 3, false)])
+                .unwrap()
+                .version,
+            "3.13.1"
+        );
+        assert_eq!(
+            interp((3, 14, 7), 0, false).label(),
+            "Python 3.14.7 (standard library only)"
+        );
+        assert_eq!(
+            interp((3, 13, 1), 2, false).label(),
+            "Python 3.13.1 with numpy, pandas"
+        );
     }
 
     #[test]

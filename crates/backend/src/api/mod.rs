@@ -1,23 +1,23 @@
 mod agent;
+mod alertwim;
+mod analytics;
 mod browser;
 mod connections;
+mod execution_center;
 mod executions;
 pub(crate) mod goals;
 mod health;
 mod ingress;
-mod media;
-mod notes;
-mod outreach;
-mod objectives;
-mod analytics;
 mod journal;
 mod ledger;
-mod execution_center;
-mod sales;
+mod media;
+mod notes;
+mod objectives;
+mod outreach;
 mod projecthub;
-mod alertwim;
 pub(crate) mod run;
 mod runtime;
+mod sales;
 mod telegram;
 mod tools;
 mod webhooks;
@@ -176,7 +176,10 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/telegram/audit", get(telegram::list_audit))
         .route("/api/webhooks/{workflow_id}", post(webhooks::webhook))
         .route("/api/executions", get(executions::list))
-        .route("/api/executions/changelogs", get(executions::list_changelogs))
+        .route(
+            "/api/executions/changelogs",
+            get(executions::list_changelogs),
+        )
         .route("/api/executions/{id}", get(executions::get))
         .route("/api/executions/{id}/nodes", get(executions::nodes))
         .route("/api/executions/{id}/changelog", get(executions::changelog))
@@ -189,19 +192,34 @@ pub fn router(state: SharedState) -> Router {
                 .route("/api/tools/catalog", get(tools::catalog))
                 .route("/api/tools/find", get(tools::find))
                 .route("/api/tools/generate", post(tools::generate))
-                .route("/api/tools/runtime", get(tools::runtime).put(tools::set_runtime))
+                .route(
+                    "/api/tools/runtime",
+                    get(tools::runtime).put(tools::set_runtime),
+                )
                 .route("/api/tools/runtime/venv", post(tools::create_venv))
-                .route("/api/tools/schedules", get(tools::list_schedules).post(tools::create_schedule))
+                .route(
+                    "/api/tools/schedules",
+                    get(tools::list_schedules).post(tools::create_schedule),
+                )
                 .route("/api/tools/schedules/tick", post(tools::tick_schedules))
                 .route(
                     "/api/tools/schedules/{id}",
                     put(tools::update_schedule).delete(tools::delete_schedule),
                 )
-                .route("/api/tools/grants/{grant_id}", axum::routing::delete(tools::revoke_grant))
-                .route("/api/tools/{id}/grants", get(tools::list_grants).post(tools::create_grant))
+                .route(
+                    "/api/tools/grants/{grant_id}",
+                    axum::routing::delete(tools::revoke_grant),
+                )
+                .route(
+                    "/api/tools/{id}/grants",
+                    get(tools::list_grants).post(tools::create_grant),
+                )
                 .route("/api/tools/{id}/runs", get(tools::list_runs))
                 .route("/api/tools/{id}/audit", get(tools::list_audit))
-                .route("/api/tools/{id}", get(tools::get).put(tools::update).delete(tools::delete))
+                .route(
+                    "/api/tools/{id}",
+                    get(tools::get).put(tools::update).delete(tools::delete),
+                )
                 .route("/api/tools/{id}/run", post(tools::run))
                 .route("/api/tools/{id}/test", post(tools::test_run))
                 .layer(axum::extract::DefaultBodyLimit::max(tools::BODY_LIMIT)),

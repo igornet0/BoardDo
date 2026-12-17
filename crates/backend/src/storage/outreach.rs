@@ -209,7 +209,10 @@ impl Storage {
         Ok(())
     }
 
-    pub async fn get_outreach_campaign(&self, id: Uuid) -> anyhow::Result<Option<OutreachCampaign>> {
+    pub async fn get_outreach_campaign(
+        &self,
+        id: Uuid,
+    ) -> anyhow::Result<Option<OutreachCampaign>> {
         let row = sqlx::query_as::<_, DataRow>("SELECT data FROM outreach_campaigns WHERE id = ?")
             .bind(id.to_string())
             .fetch_optional(&self.pool)
@@ -283,10 +286,11 @@ impl Storage {
         &self,
         id: Uuid,
     ) -> anyhow::Result<Option<OutreachCommunity>> {
-        let row = sqlx::query_as::<_, DataRow>("SELECT data FROM outreach_communities WHERE id = ?")
-            .bind(id.to_string())
-            .fetch_optional(&self.pool)
-            .await?;
+        let row =
+            sqlx::query_as::<_, DataRow>("SELECT data FROM outreach_communities WHERE id = ?")
+                .bind(id.to_string())
+                .fetch_optional(&self.pool)
+                .await?;
         row.map(|r| decode(&r.data)).transpose()
     }
 
@@ -383,10 +387,11 @@ impl Storage {
         &self,
         key: &str,
     ) -> anyhow::Result<Option<OutreachLead>> {
-        let row = sqlx::query_as::<_, DataRow>("SELECT data FROM outreach_leads WHERE dedupe_key = ?")
-            .bind(key)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row =
+            sqlx::query_as::<_, DataRow>("SELECT data FROM outreach_leads WHERE dedupe_key = ?")
+                .bind(key)
+                .fetch_optional(&self.pool)
+                .await?;
         row.map(|r| decode(&r.data)).transpose()
     }
 
@@ -784,12 +789,14 @@ impl Storage {
         now: DateTime<Utc>,
     ) -> anyhow::Result<()> {
         for k in keys {
-            sqlx::query("INSERT OR IGNORE INTO outreach_suppression (key, reason, at) VALUES (?, ?, ?)")
-                .bind(k)
-                .bind(reason)
-                .bind(ts(now))
-                .execute(&self.pool)
-                .await?;
+            sqlx::query(
+                "INSERT OR IGNORE INTO outreach_suppression (key, reason, at) VALUES (?, ?, ?)",
+            )
+            .bind(k)
+            .bind(reason)
+            .bind(ts(now))
+            .execute(&self.pool)
+            .await?;
         }
         Ok(())
     }
@@ -871,7 +878,10 @@ impl Storage {
 
     // ── metrics ──────────────────────────────────────────────────────────
 
-    pub async fn outreach_metrics(&self, campaign: &OutreachCampaign) -> anyhow::Result<OutreachMetrics> {
+    pub async fn outreach_metrics(
+        &self,
+        campaign: &OutreachCampaign,
+    ) -> anyhow::Result<OutreachMetrics> {
         let id = campaign.id.to_string();
         let count = |sql: &'static str| {
             let id = id.clone();

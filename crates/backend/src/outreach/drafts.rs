@@ -77,7 +77,10 @@ fn gate_bot_dm(l: Option<&OutreachLead>, suppressed: bool, text: &str) -> Result
         return Err(("do_not_contact", "the lead is marked do-not-contact".into()));
     }
     if has_restriction(l, "no_dm") {
-        return Err(("restricted", "the lead is restricted from direct messages".into()));
+        return Err((
+            "restricted",
+            "the lead is restricted from direct messages".into(),
+        ));
     }
     if has_restriction(l, "bot_blocked") {
         return Err(("bot_blocked", "the lead blocked the bot".into()));
@@ -95,19 +98,28 @@ fn gate_bot_dm(l: Option<&OutreachLead>, suppressed: bool, text: &str) -> Result
         ));
     }
     let Some(chat_id) = l.contact_chat_id else {
-        return Err(("no_private_chat", "the lead has no private chat with the bot".into()));
+        return Err((
+            "no_private_chat",
+            "the lead has no private chat with the bot".into(),
+        ));
     };
     if l.unanswered >= MAX_UNANSWERED_MESSAGES {
         return Err((
             "awaiting_reply",
-            format!("already {} unanswered message(s); wait for a reply", l.unanswered),
+            format!(
+                "already {} unanswered message(s); wait for a reply",
+                l.unanswered
+            ),
         ));
     }
     let mut text = text.to_string();
     if !text.contains(OPT_OUT_FOOTER.trim()) {
         text.push_str(OPT_OUT_FOOTER);
     }
-    Ok(Gate { chat: chat_id.to_string(), text })
+    Ok(Gate {
+        chat: chat_id.to_string(),
+        text,
+    })
 }
 
 fn gate_group_reply(
@@ -117,43 +129,78 @@ fn gate_group_reply(
     text: &str,
 ) -> Result<Gate, Refusal> {
     let Some(c) = c else {
-        return Err(("community_required", "a group reply needs a community".into()));
+        return Err((
+            "community_required",
+            "a group reply needs a community".into(),
+        ));
     };
     if c.kind == CommunityKind::PublicChannel {
-        return Err(("not_a_group", format!("@{} is a channel, not a group", c.handle)));
+        return Err((
+            "not_a_group",
+            format!("@{} is a channel, not a group", c.handle),
+        ));
     }
     if !c.bot_member {
-        return Err(("bot_not_member", format!("the bot is not a member of @{}", c.handle)));
+        return Err((
+            "bot_not_member",
+            format!("the bot is not a member of @{}", c.handle),
+        ));
     }
     if !c.allows_promotion {
-        return Err(("promotion_not_allowed", format!("@{} does not allow promotion", c.handle)));
+        return Err((
+            "promotion_not_allowed",
+            format!("@{} does not allow promotion", c.handle),
+        ));
     }
     if let Some(l) = l {
         if has_restriction(l, "do_not_contact") || has_restriction(l, "no_group_reply") {
-            return Err(("restricted", "the lead is restricted from group replies".into()));
+            return Err((
+                "restricted",
+                "the lead is restricted from group replies".into(),
+            ));
         }
-        if l.stage == OutreachStage::Rejected || l.consent == ConsentStatus::OptedOut || suppressed {
+        if l.stage == OutreachStage::Rejected || l.consent == ConsentStatus::OptedOut || suppressed
+        {
             return Err(("opted_out", "the person asked not to be contacted".into()));
         }
     }
-    Ok(Gate { chat: format!("@{}", c.handle), text: text.to_string() })
+    Ok(Gate {
+        chat: format!("@{}", c.handle),
+        text: text.to_string(),
+    })
 }
 
 fn gate_channel_post(c: Option<&OutreachCommunity>, text: &str) -> Result<Gate, Refusal> {
     let Some(c) = c else {
-        return Err(("community_required", "a channel post needs a community".into()));
+        return Err((
+            "community_required",
+            "a channel post needs a community".into(),
+        ));
     };
     if !c.owned {
-        return Err(("not_owned_channel", format!("@{} is not an owned channel", c.handle)));
+        return Err((
+            "not_owned_channel",
+            format!("@{} is not an owned channel", c.handle),
+        ));
     }
     if !c.bot_member {
-        return Err(("bot_not_admin", format!("the bot is not an admin of @{}", c.handle)));
+        return Err((
+            "bot_not_admin",
+            format!("the bot is not an admin of @{}", c.handle),
+        ));
     }
-    Ok(Gate { chat: format!("@{}", c.handle), text: text.to_string() })
+    Ok(Gate {
+        chat: format!("@{}", c.handle),
+        text: text.to_string(),
+    })
 }
 
 /// Lawful alternatives offered when a gate refuses a send.
-async fn alternatives(state: &SharedState, camp: &OutreachCampaign, l: Option<&OutreachLead>) -> R<Value> {
+async fn alternatives(
+    state: &SharedState,
+    camp: &OutreachCampaign,
+    l: Option<&OutreachLead>,
+) -> R<Value> {
     let mut out = Vec::new();
     if let Some(bot) = camp.bot_username.as_deref() {
         let payload = match l {
@@ -208,7 +255,8 @@ pub async fn check_send_gates(
         Ok(g) => Ok(g),
         Err((code, msg)) => {
             let alts = alternatives(state, camp, l).await?;
-            Err(OutreachError::blocked(code, msg).with_details(json!({ "reason": code, "alternatives": alts })))
+            Err(OutreachError::blocked(code, msg)
+                .with_details(json!({ "reason": code, "alternatives": alts })))
         }
     }
 }
@@ -219,7 +267,9 @@ fn clean_text(text: &str) -> R<String> {
         return Err(OutreachError::invalid("text is empty"));
     }
     if t.chars().count() > MAX_DRAFT_CHARS {
-        return Err(OutreachError::invalid(format!("text is longer than {MAX_DRAFT_CHARS} characters")));
+        return Err(OutreachError::invalid(format!(
+            "text is longer than {MAX_DRAFT_CHARS} characters"
+        )));
     }
     Ok(t.to_string())
 }
@@ -281,7 +331,9 @@ pub async fn create_draft(state: &SharedState, input: DraftInput, actor: &str) -
         Some(id) => {
             let c = community(state, id).await?;
             if c.campaign_id != camp.id {
-                return Err(OutreachError::invalid("community belongs to another campaign"));
+                return Err(OutreachError::invalid(
+                    "community belongs to another campaign",
+                ));
             }
             Some(c)
         }
@@ -289,19 +341,32 @@ pub async fn create_draft(state: &SharedState, input: DraftInput, actor: &str) -
     };
     match channel {
         SendChannel::ChannelPost if l.is_some() => {
-            return Err(OutreachError::invalid("a channel post is not addressed to a lead"));
+            return Err(OutreachError::invalid(
+                "a channel post is not addressed to a lead",
+            ));
         }
         SendChannel::BotDm if l.is_none() => {
             return Err(OutreachError::invalid("bot_dm needs lead_id"));
         }
         SendChannel::GroupReply | SendChannel::ChannelPost if c.is_none() => {
-            return Err(OutreachError::invalid(format!("{} needs community_id", channel.as_str())));
+            return Err(OutreachError::invalid(format!(
+                "{} needs community_id",
+                channel.as_str()
+            )));
         }
         _ => {}
     }
 
-    let mut pending = state.storage.list_outreach_drafts(camp.id, Some(DraftStatus::Draft)).await?;
-    pending.extend(state.storage.list_outreach_drafts(camp.id, Some(DraftStatus::Approved)).await?);
+    let mut pending = state
+        .storage
+        .list_outreach_drafts(camp.id, Some(DraftStatus::Draft))
+        .await?;
+    pending.extend(
+        state
+            .storage
+            .list_outreach_drafts(camp.id, Some(DraftStatus::Approved))
+            .await?,
+    );
     if pending.len() >= MAX_PENDING_DRAFTS {
         return Err(OutreachError::blocked(
             "too_many_pending",
@@ -313,7 +378,10 @@ pub async fn create_draft(state: &SharedState, input: DraftInput, actor: &str) -
             .iter()
             .any(|d| d.channel == SendChannel::BotDm && d.lead_id == input.lead_id)
     {
-        return Err(OutreachError::blocked("duplicate_draft", "a DM draft for this lead is already pending"));
+        return Err(OutreachError::blocked(
+            "duplicate_draft",
+            "a DM draft for this lead is already pending",
+        ));
     }
 
     let gate = check_send_gates(state, &camp, channel, l.as_ref(), c.as_ref(), &text).await?;
@@ -344,21 +412,35 @@ pub async fn create_draft(state: &SharedState, input: DraftInput, actor: &str) -
         return Err(e.into());
     }
     if let Some(lid) = d.lead_id {
-        event(state, lid, "draft_created", json!({ "draft_id": d.id, "channel": channel.as_str() }), actor)
-            .await?;
+        event(
+            state,
+            lid,
+            "draft_created",
+            json!({ "draft_id": d.id, "channel": channel.as_str() }),
+            actor,
+        )
+        .await?;
     }
     Ok(json!({ "draft": d, "requires_approval": true, "replayed": false }))
 }
 
 /// Owner approval (optionally with edited text). Gates are re-checked.
-pub async fn approve_draft(state: &SharedState, id: Uuid, text: Option<String>, actor: &str) -> R<OutreachDraft> {
+pub async fn approve_draft(
+    state: &SharedState,
+    id: Uuid,
+    text: Option<String>,
+    actor: &str,
+) -> R<OutreachDraft> {
     require_owner(actor, "approving drafts")?;
     let mut d = draft(state, id).await?;
     let expected = d.status;
     if !matches!(expected, DraftStatus::Draft | DraftStatus::Failed) {
         return Err(OutreachError::blocked(
             "invalid_status",
-            format!("draft is {}, only draft or failed can be approved", expected.as_str()),
+            format!(
+                "draft is {}, only draft or failed can be approved",
+                expected.as_str()
+            ),
         ));
     }
     if let Some(t) = text {
@@ -373,40 +455,89 @@ pub async fn approve_draft(state: &SharedState, id: Uuid, text: Option<String>, 
     d.approved_by = Some(actor.to_string());
     d.approved_at = Some(Utc::now());
     d.error = None;
-    if !state.storage.transition_outreach_draft(&d, expected).await? {
-        return Err(OutreachError::blocked("conflict", "the draft changed concurrently; reload it"));
+    if !state
+        .storage
+        .transition_outreach_draft(&d, expected)
+        .await?
+    {
+        return Err(OutreachError::blocked(
+            "conflict",
+            "the draft changed concurrently; reload it",
+        ));
     }
     if let Some(lid) = d.lead_id {
-        event(state, lid, "draft_approved", json!({ "draft_id": d.id }), actor).await?;
+        event(
+            state,
+            lid,
+            "draft_approved",
+            json!({ "draft_id": d.id }),
+            actor,
+        )
+        .await?;
     }
     Ok(d)
 }
 
-pub async fn reject_draft(state: &SharedState, id: Uuid, reason: Option<String>, actor: &str) -> R<OutreachDraft> {
+pub async fn reject_draft(
+    state: &SharedState,
+    id: Uuid,
+    reason: Option<String>,
+    actor: &str,
+) -> R<OutreachDraft> {
     require_owner(actor, "rejecting drafts")?;
     let mut d = draft(state, id).await?;
     let expected = d.status;
-    if !matches!(expected, DraftStatus::Draft | DraftStatus::Approved | DraftStatus::Failed) {
+    if !matches!(
+        expected,
+        DraftStatus::Draft | DraftStatus::Approved | DraftStatus::Failed
+    ) {
         return Err(OutreachError::blocked(
             "invalid_status",
-            format!("draft is {}, it can no longer be rejected", expected.as_str()),
+            format!(
+                "draft is {}, it can no longer be rejected",
+                expected.as_str()
+            ),
         ));
     }
     d.status = DraftStatus::Rejected;
-    d.error = reason.map(|r| truncate_chars(r.trim(), MAX_RATIONALE_CHARS)).filter(|r| !r.is_empty());
-    if !state.storage.transition_outreach_draft(&d, expected).await? {
-        return Err(OutreachError::blocked("conflict", "the draft changed concurrently; reload it"));
+    d.error = reason
+        .map(|r| truncate_chars(r.trim(), MAX_RATIONALE_CHARS))
+        .filter(|r| !r.is_empty());
+    if !state
+        .storage
+        .transition_outreach_draft(&d, expected)
+        .await?
+    {
+        return Err(OutreachError::blocked(
+            "conflict",
+            "the draft changed concurrently; reload it",
+        ));
     }
     if let Some(lid) = d.lead_id {
-        event(state, lid, "draft_rejected", json!({ "draft_id": d.id, "reason": d.error }), actor).await?;
+        event(
+            state,
+            lid,
+            "draft_rejected",
+            json!({ "draft_id": d.id, "reason": d.error }),
+            actor,
+        )
+        .await?;
     }
     Ok(d)
 }
 
-async fn fail_draft(state: &SharedState, d: &mut OutreachDraft, status: DraftStatus, error: &str) -> R<()> {
+async fn fail_draft(
+    state: &SharedState,
+    d: &mut OutreachDraft,
+    status: DraftStatus,
+    error: &str,
+) -> R<()> {
     d.status = status;
     d.error = Some(error.to_string());
-    state.storage.transition_outreach_draft(d, DraftStatus::Sending).await?;
+    state
+        .storage
+        .transition_outreach_draft(d, DraftStatus::Sending)
+        .await?;
     Ok(())
 }
 
@@ -414,15 +545,26 @@ async fn fail_draft(state: &SharedState, d: &mut OutreachDraft, status: DraftSta
 pub async fn send_draft(state: &SharedState, id: Uuid, actor: &str) -> R<SendOutcome> {
     let mut d = draft(state, id).await?;
     match d.status {
-        DraftStatus::Sent => return Ok(SendOutcome { draft: d, replayed: true }),
+        DraftStatus::Sent => {
+            return Ok(SendOutcome {
+                draft: d,
+                replayed: true,
+            });
+        }
         DraftStatus::Sending => {
-            return Err(OutreachError::blocked("send_in_progress", "the draft is being sent"));
+            return Err(OutreachError::blocked(
+                "send_in_progress",
+                "the draft is being sent",
+            ));
         }
         DraftStatus::Approved => {}
         other => {
             return Err(OutreachError::blocked(
                 "not_approved",
-                format!("draft is {}; the owner must approve it first", other.as_str()),
+                format!(
+                    "draft is {}; the owner must approve it first",
+                    other.as_str()
+                ),
             ));
         }
     }
@@ -430,62 +572,106 @@ pub async fn send_draft(state: &SharedState, id: Uuid, actor: &str) -> R<SendOut
     let (l, c) = draft_targets(state, &d).await?;
     let gate = check_send_gates(state, &camp, d.channel, l.as_ref(), c.as_ref(), &d.text).await?;
     let expected_text = match d.channel {
-        SendChannel::BotDm => gate_bot_dm(l.as_ref(), false, &d.text).map(|g| g.text).unwrap_or_default(),
+        SendChannel::BotDm => gate_bot_dm(l.as_ref(), false, &d.text)
+            .map(|g| g.text)
+            .unwrap_or_default(),
         _ => d.text.clone(),
     };
     if gate.chat != d.chat || gate.text != expected_text {
-        return Err(OutreachError::blocked("draft_stale", "the target changed since approval; re-approve"));
+        return Err(OutreachError::blocked(
+            "draft_stale",
+            "the target changed since approval; re-approve",
+        ));
     }
 
     d.status = DraftStatus::Sending;
-    if !state.storage.transition_outreach_draft(&d, DraftStatus::Approved).await? {
-        return Err(OutreachError::blocked("conflict", "the draft changed concurrently; reload it"));
+    if !state
+        .storage
+        .transition_outreach_draft(&d, DraftStatus::Approved)
+        .await?
+    {
+        return Err(OutreachError::blocked(
+            "conflict",
+            "the draft changed concurrently; reload it",
+        ));
     }
 
     let ledger_id = Uuid::new_v4();
     let reservation = state
         .storage
-        .reserve_outreach_message(ledger_id, d.id, d.connection_id, d.campaign_id, d.lead_id, d.channel, &d.chat, Utc::now())
+        .reserve_outreach_message(
+            ledger_id,
+            d.id,
+            d.connection_id,
+            d.campaign_id,
+            d.lead_id,
+            d.channel,
+            &d.chat,
+            Utc::now(),
+        )
         .await;
     let refusal = match reservation {
         Ok(SendReservation::Reserved) => None,
-        Ok(SendReservation::DailyCapReached) => {
-            Some(OutreachError::blocked("daily_cap", "the daily send cap for this bot is reached"))
-        }
-        Ok(SendReservation::GroupRateReached) => {
-            Some(OutreachError::blocked("group_rate", "too many group messages this minute; retry later"))
-        }
-        Ok(SendReservation::AlreadyReserved) => {
-            Some(OutreachError::blocked("already_sent", "this draft already has a send recorded"))
-        }
+        Ok(SendReservation::DailyCapReached) => Some(OutreachError::blocked(
+            "daily_cap",
+            "the daily send cap for this bot is reached",
+        )),
+        Ok(SendReservation::GroupRateReached) => Some(OutreachError::blocked(
+            "group_rate",
+            "too many group messages this minute; retry later",
+        )),
+        Ok(SendReservation::AlreadyReserved) => Some(OutreachError::blocked(
+            "already_sent",
+            "this draft already has a send recorded",
+        )),
         Err(e) => Some(OutreachError::from(e)),
     };
     if let Some(err) = refusal {
         d.status = DraftStatus::Approved;
-        state.storage.transition_outreach_draft(&d, DraftStatus::Sending).await?;
+        state
+            .storage
+            .transition_outreach_draft(&d, DraftStatus::Sending)
+            .await?;
         return Err(err);
     }
 
     let bot = match bot_for(state, d.connection_id).await {
         Ok((_, bot)) => bot,
         Err(e) => {
-            state.storage.finish_outreach_message(ledger_id, false, None, Some(&e.message)).await?;
+            state
+                .storage
+                .finish_outreach_message(ledger_id, false, None, Some(&e.message))
+                .await?;
             fail_draft(state, &mut d, DraftStatus::Failed, &e.to_string()).await?;
             state
                 .storage
-                .log_outreach_error(Some(d.campaign_id), Some(d.connection_id), &e.code, &e.message)
+                .log_outreach_error(
+                    Some(d.campaign_id),
+                    Some(d.connection_id),
+                    &e.code,
+                    &e.message,
+                )
                 .await?;
             return Err(e);
         }
     };
 
-    match bot.send_message(&d.chat, &gate.text, d.reply_to_message_id).await {
+    match bot
+        .send_message(&d.chat, &gate.text, d.reply_to_message_id)
+        .await
+    {
         Ok(sent) => {
-            state.storage.finish_outreach_message(ledger_id, true, Some(sent.message_id), None).await?;
+            state
+                .storage
+                .finish_outreach_message(ledger_id, true, Some(sent.message_id), None)
+                .await?;
             d.status = DraftStatus::Sent;
             d.sent_message_id = Some(sent.message_id);
             d.error = None;
-            state.storage.transition_outreach_draft(&d, DraftStatus::Sending).await?;
+            state
+                .storage
+                .transition_outreach_draft(&d, DraftStatus::Sending)
+                .await?;
             if let Some(mut l) = l {
                 event(
                     state,
@@ -502,11 +688,17 @@ pub async fn send_draft(state: &SharedState, id: Uuid, actor: &str) -> R<SendOut
                 advance(&mut l, OutreachStage::Contacted);
                 persist(state, &camp, &mut l).await?;
             }
-            Ok(SendOutcome { draft: d, replayed: false })
+            Ok(SendOutcome {
+                draft: d,
+                replayed: false,
+            })
         }
         Err(err) => {
             let msg = bot.redact(&err.to_string());
-            state.storage.finish_outreach_message(ledger_id, false, None, Some(&msg)).await?;
+            state
+                .storage
+                .finish_outreach_message(ledger_id, false, None, Some(&msg))
+                .await?;
             state
                 .storage
                 .log_outreach_error(Some(d.campaign_id), Some(d.connection_id), err.kind(), &msg)
@@ -515,7 +707,10 @@ pub async fn send_draft(state: &SharedState, id: Uuid, actor: &str) -> R<SendOut
                 BotApiError::RateLimited { retry_after } => {
                     d.status = DraftStatus::Approved;
                     d.error = Some(msg.clone());
-                    state.storage.transition_outreach_draft(&d, DraftStatus::Sending).await?;
+                    state
+                        .storage
+                        .transition_outreach_draft(&d, DraftStatus::Sending)
+                        .await?;
                     OutreachError::blocked("retry_later", "Telegram rate limit; retry later")
                         .with_details(json!({ "retry_after": retry_after }))
                 }
@@ -538,7 +733,14 @@ pub async fn send_draft(state: &SharedState, id: Uuid, actor: &str) -> R<SendOut
                             if !has_restriction(&l, "bot_blocked") {
                                 l.restrictions.push("bot_blocked".into());
                             }
-                            event(state, l.id, "bot_blocked", json!({ "draft_id": d.id }), actor).await?;
+                            event(
+                                state,
+                                l.id,
+                                "bot_blocked",
+                                json!({ "draft_id": d.id }),
+                                actor,
+                            )
+                            .await?;
                             persist(state, &camp, &mut l).await?;
                         }
                     }

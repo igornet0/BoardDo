@@ -169,7 +169,8 @@ impl ReplanState {
     pub fn acknowledge_escalation(&mut self) {
         self.consecutive_failed_ticks = 0;
         self.ticks_without_progress = 0;
-        self.last_reason = Some("user asked to continue after escalation; try a new approach".into());
+        self.last_reason =
+            Some("user asked to continue after escalation; try a new approach".into());
     }
 
     fn stop(&mut self, reason: String) -> ReplanDecision {
@@ -205,11 +206,20 @@ mod tests {
     fn failed_tick_replans_then_escalates_then_stops() {
         let l = limits(2, 0, 0, 1);
         let mut s = ReplanState::default();
-        assert!(matches!(s.evaluate(&l, &tick(1, 0, 1, 0.0)), ReplanDecision::Replan(_)));
-        assert!(matches!(s.evaluate(&l, &tick(2, 0, 1, 0.0)), ReplanDecision::Escalate(_)));
+        assert!(matches!(
+            s.evaluate(&l, &tick(1, 0, 1, 0.0)),
+            ReplanDecision::Replan(_)
+        ));
+        assert!(matches!(
+            s.evaluate(&l, &tick(2, 0, 1, 0.0)),
+            ReplanDecision::Escalate(_)
+        ));
         assert_eq!(s.escalations, 1);
         s.acknowledge_escalation();
-        assert!(matches!(s.evaluate(&l, &tick(3, 0, 1, 0.0)), ReplanDecision::Replan(_)));
+        assert!(matches!(
+            s.evaluate(&l, &tick(3, 0, 1, 0.0)),
+            ReplanDecision::Replan(_)
+        ));
         match s.evaluate(&l, &tick(4, 0, 1, 0.0)) {
             ReplanDecision::Stop(r) => assert!(r.contains("escalation limit")),
             other => panic!("{other:?}"),
@@ -221,7 +231,10 @@ mod tests {
         let l = limits(2, 0, 0, 3);
         let mut s = ReplanState::default();
         s.evaluate(&l, &tick(1, 0, 1, 0.0));
-        assert_eq!(s.evaluate(&l, &tick(2, 1, 1, 0.0)), ReplanDecision::Continue);
+        assert_eq!(
+            s.evaluate(&l, &tick(2, 1, 1, 0.0)),
+            ReplanDecision::Continue
+        );
         assert_eq!(s.consecutive_failed_ticks, 0);
         assert!(s.last_reason.is_none());
     }
@@ -230,7 +243,10 @@ mod tests {
     fn idle_tick_is_not_a_failure() {
         let l = limits(1, 0, 0, 3);
         let mut s = ReplanState::default();
-        assert_eq!(s.evaluate(&l, &tick(1, 0, 0, 0.0)), ReplanDecision::Continue);
+        assert_eq!(
+            s.evaluate(&l, &tick(1, 0, 0, 0.0)),
+            ReplanDecision::Continue
+        );
         assert_eq!(s.consecutive_failed_ticks, 0);
     }
 
@@ -238,11 +254,22 @@ mod tests {
     fn stagnation_escalates_and_progress_resets() {
         let l = limits(0, 2, 0, 3);
         let mut s = ReplanState::default();
-        assert_eq!(s.evaluate(&l, &tick(1, 1, 0, 1.0)), ReplanDecision::Continue);
-        assert_eq!(s.evaluate(&l, &tick(2, 1, 0, 1.0)), ReplanDecision::Continue);
-        assert!(matches!(s.evaluate(&l, &tick(3, 1, 0, 1.0)), ReplanDecision::Escalate(r) if r.contains("no progress")));
+        assert_eq!(
+            s.evaluate(&l, &tick(1, 1, 0, 1.0)),
+            ReplanDecision::Continue
+        );
+        assert_eq!(
+            s.evaluate(&l, &tick(2, 1, 0, 1.0)),
+            ReplanDecision::Continue
+        );
+        assert!(
+            matches!(s.evaluate(&l, &tick(3, 1, 0, 1.0)), ReplanDecision::Escalate(r) if r.contains("no progress"))
+        );
         s.acknowledge_escalation();
-        assert_eq!(s.evaluate(&l, &tick(4, 1, 0, 2.0)), ReplanDecision::Continue);
+        assert_eq!(
+            s.evaluate(&l, &tick(4, 1, 0, 2.0)),
+            ReplanDecision::Continue
+        );
         assert_eq!(s.ticks_without_progress, 0);
         assert_eq!(s.best_current, Some(2.0));
     }
@@ -251,8 +278,14 @@ mod tests {
     fn total_tick_cap_stops_even_when_healthy() {
         let l = limits(0, 0, 3, 3);
         let mut s = ReplanState::default();
-        assert_eq!(s.evaluate(&l, &tick(2, 1, 0, 1.0)), ReplanDecision::Continue);
-        assert!(matches!(s.evaluate(&l, &tick(3, 1, 0, 2.0)), ReplanDecision::Stop(_)));
+        assert_eq!(
+            s.evaluate(&l, &tick(2, 1, 0, 1.0)),
+            ReplanDecision::Continue
+        );
+        assert!(matches!(
+            s.evaluate(&l, &tick(3, 1, 0, 2.0)),
+            ReplanDecision::Stop(_)
+        ));
     }
 
     #[test]
@@ -273,7 +306,10 @@ mod tests {
     fn zero_escalation_budget_stops_immediately() {
         let l = limits(1, 0, 0, 0);
         let mut s = ReplanState::default();
-        assert!(matches!(s.evaluate(&l, &tick(1, 0, 1, 0.0)), ReplanDecision::Stop(_)));
+        assert!(matches!(
+            s.evaluate(&l, &tick(1, 0, 1, 0.0)),
+            ReplanDecision::Stop(_)
+        ));
     }
 
     #[test]

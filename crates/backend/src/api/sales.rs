@@ -29,7 +29,10 @@ pub fn router() -> Router<SharedState> {
             get(get_product).put(update_product).delete(delete_product),
         )
         .route("/deals", get(list_deals).post(create_deal))
-        .route("/deals/{id}", get(get_deal).patch(update_deal).delete(delete_deal))
+        .route(
+            "/deals/{id}",
+            get(get_deal).patch(update_deal).delete(delete_deal),
+        )
         .route("/deals/{id}/stage", post(change_stage))
         .route("/deals/from-lead/{lead_id}", post(deal_from_lead))
         .route("/sales/leads", get(list_leads))
@@ -97,7 +100,11 @@ async fn save_new_deal(state: &SharedState, deal: &Deal) -> Result<(), ApiError>
     state.storage.save_deal(deal).await.map_err(internal)?;
     let mut ev = DealEvent::new(deal.id, "created");
     ev.to_stage = Some(deal.stage);
-    state.storage.insert_deal_event(&ev).await.map_err(internal)?;
+    state
+        .storage
+        .insert_deal_event(&ev)
+        .await
+        .map_err(internal)?;
     sync_lead(state, deal).await
 }
 
@@ -130,10 +137,7 @@ async fn create_product(
     Ok((StatusCode::CREATED, Json(p)))
 }
 
-async fn get_product(
-    State(state): State<SharedState>,
-    Path(id): Path<Uuid>,
-) -> ApiResult<Product> {
+async fn get_product(State(state): State<SharedState>, Path(id): Path<Uuid>) -> ApiResult<Product> {
     load_product(&state, id).await.map(Json)
 }
 
@@ -156,7 +160,13 @@ async fn delete_product(
 ) -> Result<axum::response::Response, ApiError> {
     use axum::response::IntoResponse;
     let mut p = load_product(&state, id).await?;
-    if state.storage.count_deals_for_product(id).await.map_err(internal)? > 0 {
+    if state
+        .storage
+        .count_deals_for_product(id)
+        .await
+        .map_err(internal)?
+        > 0
+    {
         p.active = false;
         p.updated_at = Utc::now();
         state.storage.save_product(&p).await.map_err(internal)?;
@@ -201,7 +211,13 @@ async fn create_deal(
 ) -> Result<(StatusCode, Json<Deal>), ApiError> {
     let product = optional_product(&state, req.product_id).await?;
     if let Some(lead_id) = req.lead_id {
-        if state.storage.get_lead(lead_id).await.map_err(internal)?.is_none() {
+        if state
+            .storage
+            .get_lead(lead_id)
+            .await
+            .map_err(internal)?
+            .is_none()
+        {
             return Err((StatusCode::NOT_FOUND, "lead not found".into()));
         }
     }
@@ -252,7 +268,11 @@ async fn change_stage(
     let mut deal = load_deal(&state, id).await?;
     if let Some(ev) = deal.change_stage(req.stage, req.note) {
         state.storage.save_deal(&deal).await.map_err(internal)?;
-        state.storage.insert_deal_event(&ev).await.map_err(internal)?;
+        state
+            .storage
+            .insert_deal_event(&ev)
+            .await
+            .map_err(internal)?;
         sync_lead(&state, &deal).await?;
     }
     Ok(Json(deal))
@@ -340,7 +360,11 @@ async fn summary(
         .list_deals(&DealFilter::default())
         .await
         .map_err(internal)?;
-    let leads = state.storage.list_all_leads(false).await.map_err(internal)?;
+    let leads = state
+        .storage
+        .list_all_leads(false)
+        .await
+        .map_err(internal)?;
     Ok(Json(compute_sales_summary(
         &products,
         &deals,
@@ -442,7 +466,13 @@ mod tests {
 
         // validation
         assert_eq!(
-            status_of(&c, Method::POST, format!("{api}/products"), json!({"name": ""})).await,
+            status_of(
+                &c,
+                Method::POST,
+                format!("{api}/products"),
+                json!({"name": ""})
+            )
+            .await,
             400
         );
 
@@ -525,13 +555,25 @@ mod tests {
         assert_eq!(patched["notes"], "оплата картой");
         assert_eq!(patched["stage"], "won");
 
-        let won_list = call(&c, Method::GET, format!("{api}/deals?stage=won"), Value::Null).await;
+        let won_list = call(
+            &c,
+            Method::GET,
+            format!("{api}/deals?stage=won"),
+            Value::Null,
+        )
+        .await;
         assert_eq!(won_list.as_array().unwrap().len(), 1);
 
         let leads = call(&c, Method::GET, format!("{api}/sales/leads"), Value::Null).await;
         assert_eq!(leads.as_array().unwrap().len(), 1);
 
-        let s = call(&c, Method::GET, format!("{api}/sales/summary?days=7"), Value::Null).await;
+        let s = call(
+            &c,
+            Method::GET,
+            format!("{api}/sales/summary?days=7"),
+            Value::Null,
+        )
+        .await;
         assert_eq!(s["totals"]["deals"], 2);
         assert_eq!(s["totals"]["won"], 1);
         assert_eq!(s["totals"]["lost"], 1);
@@ -544,7 +586,13 @@ mod tests {
 
         // product with deals is archived, not deleted
         assert_eq!(
-            status_of(&c, Method::DELETE, format!("{api}/products/{pid}"), Value::Null).await,
+            status_of(
+                &c,
+                Method::DELETE,
+                format!("{api}/products/{pid}"),
+                Value::Null
+            )
+            .await,
             200
         );
         let active = call(&c, Method::GET, format!("{api}/products"), Value::Null).await;
@@ -561,7 +609,13 @@ mod tests {
         // errors
         let missing = Uuid::new_v4();
         assert_eq!(
-            status_of(&c, Method::GET, format!("{api}/deals/{missing}"), Value::Null).await,
+            status_of(
+                &c,
+                Method::GET,
+                format!("{api}/deals/{missing}"),
+                Value::Null
+            )
+            .await,
             404
         );
         assert_eq!(
@@ -575,13 +629,24 @@ mod tests {
             404
         );
         assert_eq!(
-            status_of(&c, Method::POST, format!("{api}/deals/from-lead/{missing}"), json!({}))
-                .await,
+            status_of(
+                &c,
+                Method::POST,
+                format!("{api}/deals/from-lead/{missing}"),
+                json!({})
+            )
+            .await,
             404
         );
 
         assert_eq!(
-            status_of(&c, Method::DELETE, format!("{api}/deals/{d2id}"), Value::Null).await,
+            status_of(
+                &c,
+                Method::DELETE,
+                format!("{api}/deals/{d2id}"),
+                Value::Null
+            )
+            .await,
             204
         );
     }

@@ -1,8 +1,8 @@
 //! Route Telegram user events into armed scenario runtimes.
 
 use boarddo_shared::{WorkflowRecord, type_ids};
-use chrono::{DateTime, Utc};
 use boarddo_telegram::{MessageTriggerFilter, TelegramUserGateway, matches_message_trigger};
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use tglib::{TelegramEvent, TelegramMessageReceived, TelegramUser, TelegramUserId};
 use uuid::Uuid;
@@ -256,7 +256,10 @@ async fn people_payload(state: &SharedState, payload: &TelegramMessageReceived) 
                 .map(|id| json!({ "id": id.0, "is_self": sender_is_me }))
                 .unwrap_or(Value::Null),
         },
-        me: me.as_ref().map(|u| user_json(u, None)).unwrap_or(Value::Null),
+        me: me
+            .as_ref()
+            .map(|u| user_json(u, None))
+            .unwrap_or(Value::Null),
         context: sender_context(sender.as_ref(), me.as_ref(), sender_is_me),
     }
 }
@@ -279,13 +282,19 @@ fn user_json(user: &TelegramUser, is_self: Option<bool>) -> Value {
 
 fn describe_user(user: &TelegramUser) -> String {
     match user.mention() {
-        Some(m) if user.display_name() != m => format!("{} ({m}, id {})", user.display_name(), user.id.0),
+        Some(m) if user.display_name() != m => {
+            format!("{} ({m}, id {})", user.display_name(), user.id.0)
+        }
         Some(m) => format!("{m} (id {})", user.id.0),
         None => format!("{} (id {}, no username)", user.display_name(), user.id.0),
     }
 }
 
-fn sender_context(sender: Option<&TelegramUser>, me: Option<&TelegramUser>, sender_is_me: bool) -> String {
+fn sender_context(
+    sender: Option<&TelegramUser>,
+    me: Option<&TelegramUser>,
+    sender_is_me: bool,
+) -> String {
     let owner = me.map(describe_user);
     match (sender, owner) {
         (Some(sender), _) if sender_is_me => format!(
@@ -408,10 +417,7 @@ fn filter_rejects_only_by_ignore(
     matches_message_trigger(&open, event, from_boarddo)
 }
 
-async fn maybe_record_goal_leads(
-    state: &SharedState,
-    payload: &tglib::TelegramMessageReceived,
-) {
+async fn maybe_record_goal_leads(state: &SharedState, payload: &tglib::TelegramMessageReceived) {
     if payload.is_outgoing {
         return;
     }
@@ -563,17 +569,38 @@ mod tests {
     fn backlog_skipped_by_default() {
         let started = Utc.timestamp_opt(1_000, 500_000_000).unwrap();
         let filter = MessageTriggerFilter::default();
-        assert!(is_backlog(&filter, &message_at(started - Duration::seconds(5)), Some(started)));
+        assert!(is_backlog(
+            &filter,
+            &message_at(started - Duration::seconds(5)),
+            Some(started)
+        ));
         // Telegram dates are whole seconds: same-second messages are kept.
-        assert!(!is_backlog(&filter, &message_at(Utc.timestamp_opt(1_000, 0).unwrap()), Some(started)));
-        assert!(!is_backlog(&filter, &message_at(started + Duration::seconds(1)), Some(started)));
-        assert!(!is_backlog(&filter, &message_at(started - Duration::seconds(5)), None));
+        assert!(!is_backlog(
+            &filter,
+            &message_at(Utc.timestamp_opt(1_000, 0).unwrap()),
+            Some(started)
+        ));
+        assert!(!is_backlog(
+            &filter,
+            &message_at(started + Duration::seconds(1)),
+            Some(started)
+        ));
+        assert!(!is_backlog(
+            &filter,
+            &message_at(started - Duration::seconds(5)),
+            None
+        ));
     }
 
     #[test]
     fn backlog_processed_when_opted_in() {
         let started = Utc.timestamp_opt(1_000, 0).unwrap();
-        let filter = MessageTriggerFilter::from_node_config(&serde_json::json!({ "process_backlog": true }));
-        assert!(!is_backlog(&filter, &message_at(started - Duration::seconds(60)), Some(started)));
+        let filter =
+            MessageTriggerFilter::from_node_config(&serde_json::json!({ "process_backlog": true }));
+        assert!(!is_backlog(
+            &filter,
+            &message_at(started - Duration::seconds(60)),
+            Some(started)
+        ));
     }
 }

@@ -12,8 +12,8 @@ use crate::engine::node_state::{MemoryNodeStateStore, NodeStateStore};
 use crate::engine::nodes::GitHubGetLatestRelease;
 use crate::engine::registry::{NodeHandler, NodeRegistry};
 use crate::engine::validate::validate_workflow;
-use boarddo_shared::{Edge, WorkflowDefinition};
 use async_trait::async_trait;
+use boarddo_shared::{Edge, WorkflowDefinition};
 
 struct FakeGithubConnection;
 

@@ -1,11 +1,11 @@
 //! SmartDo — BoardDo workflow execution engine.
 
+mod agent_runtime;
 mod alertwim;
 mod api;
 mod auth;
-mod agent_runtime;
-mod content;
 mod connections;
+mod content;
 mod engine;
 mod ingress;
 mod integrations;
@@ -19,10 +19,10 @@ mod scheduler;
 mod secrets;
 mod state;
 mod storage;
-mod tools;
 mod telegram_automation;
 mod telegram_demand;
 mod telegram_error_report;
+mod tools;
 mod triggers;
 mod workflow;
 
@@ -59,13 +59,20 @@ async fn main() -> anyhow::Result<()> {
     storage.migrate().await?;
     // Calls left `started` by a previous process were interrupted mid-call:
     // their outcome is unknown, so they stay non-repeatable until resolved.
-    let interrupted = storage.tool_journal_expire_stale(chrono::Utc::now()).await?;
+    let interrupted = storage
+        .tool_journal_expire_stale(chrono::Utc::now())
+        .await?;
     if interrupted > 0 {
-        tracing::warn!(interrupted, "tool calls interrupted by restart need manual resolution (/api/tool-journal)");
+        tracing::warn!(
+            interrupted,
+            "tool calls interrupted by restart need manual resolution (/api/tool-journal)"
+        );
     }
     // Tool runs left `running` by a crash have an unknown effect: they are
     // marked interrupted and their idempotency keys are never re-executed.
-    let interrupted_runs = storage.interrupt_running_tool_runs(chrono::Utc::now()).await?;
+    let interrupted_runs = storage
+        .interrupt_running_tool_runs(chrono::Utc::now())
+        .await?;
     if interrupted_runs > 0 {
         tracing::warn!(interrupted_runs, "custom tool runs interrupted by restart");
     }
@@ -78,7 +85,10 @@ async fn main() -> anyhow::Result<()> {
     secrets_store.migrate().await?;
 
     let secrets: Arc<dyn crate::secrets::SecretStore> = secrets_store.clone();
-    let connections = Arc::new(StorageConnectionProvider::new(storage.clone(), secrets.clone()));
+    let connections = Arc::new(StorageConnectionProvider::new(
+        storage.clone(),
+        secrets.clone(),
+    ));
 
     let telegram_store = Arc::new(TelegramSessionStore::new(storage.pool().clone()));
     telegram_store.migrate().await?;
@@ -96,7 +106,9 @@ async fn main() -> anyhow::Result<()> {
     crate::objectives::recover(&state).await;
     crate::tools::runtime::init(&state.storage, &state.data_dir).await;
     crate::tools::schedule::spawn(
-        Arc::new(crate::tools::service::ToolService::new(state.storage.clone())),
+        Arc::new(crate::tools::service::ToolService::new(
+            state.storage.clone(),
+        )),
         state.storage.clone(),
     );
     crate::projecthub::init(state.storage.clone()).await;

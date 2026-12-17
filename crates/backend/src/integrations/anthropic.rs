@@ -151,7 +151,10 @@ fn split_messages(messages: &[ChatMessage]) -> (String, Vec<Value>) {
     (system.join("\n\n"), turns)
 }
 
-pub(crate) fn parse_response(parsed: &Value, requested_model: &str) -> Result<ChatCompletion, String> {
+pub(crate) fn parse_response(
+    parsed: &Value,
+    requested_model: &str,
+) -> Result<ChatCompletion, String> {
     let stop_reason = parsed
         .get("stop_reason")
         .and_then(Value::as_str)
@@ -188,8 +191,12 @@ pub(crate) fn parse_response(parsed: &Value, requested_model: &str) -> Result<Ch
         });
     }
 
-    let input = parsed.pointer("/usage/input_tokens").and_then(Value::as_u64);
-    let output = parsed.pointer("/usage/output_tokens").and_then(Value::as_u64);
+    let input = parsed
+        .pointer("/usage/input_tokens")
+        .and_then(Value::as_u64);
+    let output = parsed
+        .pointer("/usage/output_tokens")
+        .and_then(Value::as_u64);
     // Normalised to the OpenAI shape the rest of BoardDo reads.
     let usage = match (input, output) {
         (None, None) => Value::Null,
@@ -213,8 +220,14 @@ fn error_message(body: &str) -> String {
     serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|v| {
-            let kind = v.pointer("/error/type").and_then(Value::as_str)?.to_string();
-            let msg = v.pointer("/error/message").and_then(Value::as_str)?.to_string();
+            let kind = v
+                .pointer("/error/type")
+                .and_then(Value::as_str)?
+                .to_string();
+            let msg = v
+                .pointer("/error/message")
+                .and_then(Value::as_str)?
+                .to_string();
             Some(format!("{kind}: {msg}"))
         })
         .unwrap_or_else(|| body.chars().take(400).collect())
@@ -367,7 +380,13 @@ mod tests {
 
     #[test]
     fn base_url_variants() {
-        assert_eq!(messages_base("https://api.anthropic.com"), "https://api.anthropic.com/v1");
-        assert_eq!(messages_base("https://api.anthropic.com/v1/"), "https://api.anthropic.com/v1");
+        assert_eq!(
+            messages_base("https://api.anthropic.com"),
+            "https://api.anthropic.com/v1"
+        );
+        assert_eq!(
+            messages_base("https://api.anthropic.com/v1/"),
+            "https://api.anthropic.com/v1"
+        );
     }
 }

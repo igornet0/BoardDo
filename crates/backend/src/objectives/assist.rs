@@ -41,15 +41,26 @@ pub async fn draft(
     let system = system_prompt(&locale, req.mode, req.item_id.is_some(), project.is_some());
     let mut user = user_prompt(objective, req);
     if let Some(p) = project {
-        user.push_str(&format!("\n## Linked code project (ProjectHub .brdd)\n{p}\n"));
+        user.push_str(&format!(
+            "\n## Linked code project (ProjectHub .brdd)\n{p}\n"
+        ));
     }
     let raw = llm.chat(&system, &user, 0.3, 16_000, 300_000).await?;
-    let value = extract_json_object(&raw)
-        .ok_or_else(|| format!("AI reply is not JSON: {}", raw.chars().take(300).collect::<String>()))?;
+    let value = extract_json_object(&raw).ok_or_else(|| {
+        format!(
+            "AI reply is not JSON: {}",
+            raw.chars().take(300).collect::<String>()
+        )
+    })?;
     Ok(parse_draft(&value))
 }
 
-fn system_prompt(locale: &str, mode: ObjectiveAssistMode, for_item: bool, has_project: bool) -> String {
+fn system_prompt(
+    locale: &str,
+    mode: ObjectiveAssistMode,
+    for_item: bool,
+    has_project: bool,
+) -> String {
     let task_kind = if has_project {
         "\n- kind \"task\": a change in the linked code project (feature, fix, refactor, docs, release) done by a developer \
          or a coding agent. It becomes a ProjectHub task tracked until done — imperative title, description with \
@@ -182,7 +193,12 @@ fn parse_draft(v: &Value) -> ObjectiveDraft {
         items: v
             .get("items")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|i| parse_item(i, 0)).take(MAX_ITEMS).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|i| parse_item(i, 0))
+                    .take(MAX_ITEMS)
+                    .collect()
+            })
             .unwrap_or_default(),
     }
 }
@@ -239,7 +255,12 @@ fn parse_item(v: &Value, depth: usize) -> Option<ObjectiveItemDraft> {
         children: if depth + 1 < OBJECTIVE_MAX_DEPTH {
             v.get("children")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(|i| parse_item(i, depth + 1)).take(MAX_ITEMS).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|i| parse_item(i, depth + 1))
+                        .take(MAX_ITEMS)
+                        .collect()
+                })
                 .unwrap_or_default()
         } else {
             Vec::new()
@@ -271,7 +292,11 @@ fn opt_text(v: Option<&Value>) -> Option<String> {
 
 fn list_of_text(v: Option<&Value>) -> Vec<String> {
     match v {
-        Some(Value::Array(a)) => a.iter().map(|x| text(Some(x))).filter(|s| !s.is_empty()).collect(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|x| text(Some(x)))
+            .filter(|s| !s.is_empty())
+            .collect(),
         Some(Value::String(s)) if !s.trim().is_empty() => vec![s.trim().to_string()],
         _ => Vec::new(),
     }
@@ -280,7 +305,11 @@ fn list_of_text(v: Option<&Value>) -> Vec<String> {
 // ─── Merge a draft into an objective ─────────────────────────────────────────
 
 /// Returns a note when items were kept because they already ran.
-pub fn apply(o: &mut Objective, draft: &ObjectiveDraft, req: &ObjectiveAssistRequest) -> Option<String> {
+pub fn apply(
+    o: &mut Objective,
+    draft: &ObjectiveDraft,
+    req: &ObjectiveAssistRequest,
+) -> Option<String> {
     let mut note = None;
     if req.mode == ObjectiveAssistMode::Fill {
         // Only a stub title ("Лендинг") is worth replacing.
@@ -289,7 +318,11 @@ pub fn apply(o: &mut Objective, draft: &ObjectiveDraft, req: &ObjectiveAssistReq
         {
             o.title = title.to_string();
         }
-        if let Some(desc) = draft.description.as_deref().filter(|d| !d.trim().is_empty()) {
+        if let Some(desc) = draft
+            .description
+            .as_deref()
+            .filter(|d| !d.trim().is_empty())
+        {
             o.description = desc.to_string();
         }
         for c in &draft.characteristics {
@@ -330,7 +363,9 @@ pub fn apply(o: &mut Objective, draft: &ObjectiveDraft, req: &ObjectiveAssistReq
     };
     let touched = scope.iter().any(|id| {
         o.item(id).is_some_and(|i| {
-            i.status != ObjectiveItemStatus::Pending || i.result.is_some() || i.workflow_id.is_some()
+            i.status != ObjectiveItemStatus::Pending
+                || i.result.is_some()
+                || i.workflow_id.is_some()
         })
     });
 
@@ -423,7 +458,10 @@ mod tests {
         let req = ObjectiveAssistRequest::default();
         assert!(apply(&mut o, &draft, &req).is_none());
         assert_eq!(o.description, "Сделать лендинг");
-        assert_eq!(o.deadline.unwrap().format("%Y-%m-%d").to_string(), "2026-10-15");
+        assert_eq!(
+            o.deadline.unwrap().format("%Y-%m-%d").to_string(),
+            "2026-10-15"
+        );
         let ids: Vec<String> = o.ordered_ids();
         assert_eq!(ids, vec!["i1", "i2", "i2.1", "i2.2", "i3"]);
         assert_eq!(o.item("i2").unwrap().depends_on, vec!["i1"]);

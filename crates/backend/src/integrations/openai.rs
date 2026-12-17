@@ -123,9 +123,15 @@ pub async fn chat_complete(
         role: "user".into(),
         content: user.to_string(),
     });
-    let result =
-        chat_complete_messages(endpoint, model, &messages, temperature, max_tokens, timeout_ms)
-            .await?;
+    let result = chat_complete_messages(
+        endpoint,
+        model,
+        &messages,
+        temperature,
+        max_tokens,
+        timeout_ms,
+    )
+    .await?;
     Ok((result.text, result.usage, result.model))
 }
 
@@ -141,10 +147,21 @@ pub async fn chat_complete_messages(
 ) -> Result<ChatCompletion, String> {
     if crate::ledger::budget_limits().is_empty() {
         let started = std::time::Instant::now();
-        let result =
-            chat_complete_inner(endpoint, model, messages, temperature, max_tokens, timeout_ms)
-                .await;
-        crate::ledger::record(chat_ledger_entry(endpoint, model, &result, started.elapsed()));
+        let result = chat_complete_inner(
+            endpoint,
+            model,
+            messages,
+            temperature,
+            max_tokens,
+            timeout_ms,
+        )
+        .await;
+        crate::ledger::record(chat_ledger_entry(
+            endpoint,
+            model,
+            &result,
+            started.elapsed(),
+        ));
         return result;
     }
 
@@ -154,8 +171,15 @@ pub async fn chat_complete_messages(
     let worst = worst_case_cost_usd(endpoint, model, messages, max_tokens, local)?;
     let reservation = crate::ledger::reserve(worst).await?;
     let started = std::time::Instant::now();
-    let result =
-        chat_complete_inner(endpoint, model, messages, temperature, max_tokens, timeout_ms).await;
+    let result = chat_complete_inner(
+        endpoint,
+        model,
+        messages,
+        temperature,
+        max_tokens,
+        timeout_ms,
+    )
+    .await;
     let mut entry = chat_ledger_entry(endpoint, model, &result, started.elapsed());
     if let Err(err) = &result {
         use boarddo_shared::v2::{classify_failure, failure_had_no_effect};
@@ -179,7 +203,10 @@ pub(crate) fn is_local_endpoint(base_url: &str) -> bool {
         .map(|(_, r)| r)
         .unwrap_or(base_url);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let authority = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
+    let authority = authority
+        .rsplit_once('@')
+        .map(|(_, h)| h)
+        .unwrap_or(authority);
     let host = if let Some(v6) = authority.strip_prefix('[') {
         v6.split(']').next().unwrap_or("")
     } else {
@@ -239,13 +266,9 @@ fn chat_ledger_entry(
             elapsed,
             None,
         ),
-        Err(err) => crate::ledger::chat_entry(
-            endpoint.provider.as_str(),
-            model,
-            None,
-            elapsed,
-            Some(err),
-        ),
+        Err(err) => {
+            crate::ledger::chat_entry(endpoint.provider.as_str(), model, None, elapsed, Some(err))
+        }
     }
 }
 
@@ -409,8 +432,8 @@ pub async fn images_edit(
         let snippet: String = response_body.chars().take(400).collect();
         return Err(format!("ai.image edit: HTTP {status}: {snippet}"));
     }
-    let parsed: Value = serde_json::from_str(&response_body)
-        .map_err(|e| format!("ai.image edit JSON: {e}"))?;
+    let parsed: Value =
+        serde_json::from_str(&response_body).map_err(|e| format!("ai.image edit JSON: {e}"))?;
     parse_image_result(&parsed)
 }
 
@@ -642,7 +665,9 @@ fn empty_reply_error(parsed: &Value, max_tokens: u64) -> String {
             "ai: model spent the whole max_tokens ({max_tokens}) on reasoning ({r} tokens) — raise `max_tokens`"
         ),
         ("length", None) => {
-            format!("ai: response hit max_tokens ({max_tokens}) before any text — raise `max_tokens`")
+            format!(
+                "ai: response hit max_tokens ({max_tokens}) before any text — raise `max_tokens`"
+            )
         }
         _ => format!("ai: empty response (finish_reason: {finish})"),
     }
@@ -689,12 +714,20 @@ mod tests {
     }
 
     fn msgs(text: &str) -> Vec<ChatMessage> {
-        vec![ChatMessage { role: "user".into(), content: text.into() }]
+        vec![ChatMessage {
+            role: "user".into(),
+            content: text.into(),
+        }]
     }
 
     #[test]
     fn local_endpoint_detection() {
-        for url in ["http://localhost:11434/v1", "http://user@127.0.0.1:8000", "http://[::1]:1/v1", "LOCALHOST"] {
+        for url in [
+            "http://localhost:11434/v1",
+            "http://user@127.0.0.1:8000",
+            "http://[::1]:1/v1",
+            "LOCALHOST",
+        ] {
             assert!(is_local_endpoint(url), "{url}");
         }
         for url in [
@@ -715,7 +748,11 @@ mod tests {
         // 1012 input bytes as tokens at $2.5/M + 1000 output at $10/M.
         let want = (1012.0 * 2.5 + 1000.0 * 10.0) / 1_000_000.0;
         assert!((usd - want).abs() < 1e-12, "{usd} vs {want}");
-        assert_eq!(worst_case_cost_usd(&ep, "  ", &m, 1000, false), Ok(usd), "empty model ⇒ default");
+        assert_eq!(
+            worst_case_cost_usd(&ep, "  ", &m, 1000, false),
+            Ok(usd),
+            "empty model ⇒ default"
+        );
     }
 
     #[test]
@@ -732,7 +769,10 @@ mod tests {
         let an = endpoint(LlmProvider::Anthropic, "gpt-4o");
         let small = worst_case_cost_usd(&oa, "", &msgs("hi"), 100, false).unwrap();
         let raised = worst_case_cost_usd(&an, "", &msgs("hi"), 100, false).unwrap();
-        assert_eq!(raised, worst_case_cost_usd(&oa, "", &msgs("hi"), 4096, false).unwrap());
+        assert_eq!(
+            raised,
+            worst_case_cost_usd(&oa, "", &msgs("hi"), 4096, false).unwrap()
+        );
         assert!(raised > small);
     }
 }

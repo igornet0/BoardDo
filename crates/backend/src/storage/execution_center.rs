@@ -59,7 +59,10 @@ impl Sub {
     /// leaking unrelated events into a scoped feed.
     fn scoped(self, q: &FeedQuery) -> bool {
         let run_ok = q.run_id.is_none()
-            || matches!(self, Sub::Audit | Sub::Approval | Sub::Journal | Sub::Ledger);
+            || matches!(
+                self,
+                Sub::Audit | Sub::Approval | Sub::Journal | Sub::Ledger
+            );
         let wf_ok = q.workflow_id.is_none() || matches!(self, Sub::Exec | Sub::Node | Sub::Ledger);
         run_ok && wf_ok
     }
@@ -147,7 +150,14 @@ impl RawRow {
     }
 }
 
-fn base(sub: Sub, id: String, at: DateTime<Utc>, kind: String, level: FeedLevel, title: String) -> FeedItem {
+fn base(
+    sub: Sub,
+    id: String,
+    at: DateTime<Utc>,
+    kind: String,
+    level: FeedLevel,
+    title: String,
+) -> FeedItem {
     FeedItem {
         id,
         source: sub.source(),
@@ -276,7 +286,11 @@ fn build(sub: Sub, r: &RawRow, at: DateTime<Utc>) -> Result<FeedItem, String> {
                 format!("model_call:{}", r.fid),
                 at,
                 format!("model_call.{}", entry.kind),
-                if entry.ok { FeedLevel::Success } else { FeedLevel::Error },
+                if entry.ok {
+                    FeedLevel::Success
+                } else {
+                    FeedLevel::Error
+                },
                 format!("{}/{}", entry.provider, entry.model),
             );
             it.message = entry.error.clone();
@@ -817,20 +831,40 @@ mod tests {
             ]
         );
         assert!(page.next_before.is_none());
-        let exec = page.items.iter().find(|i| i.kind == "execution.failed").unwrap();
+        let exec = page
+            .items
+            .iter()
+            .find(|i| i.kind == "execution.failed")
+            .unwrap();
         assert_eq!(exec.level, FeedLevel::Error);
         assert_eq!(exec.workflow_id, Some(f.wf));
         assert_eq!(exec.message.as_deref(), Some("boom"));
         assert!(exec.title.contains("Sync"));
-        let audit = page.items.iter().find(|i| i.message.as_deref() == Some("tick 1")).unwrap();
+        let audit = page
+            .items
+            .iter()
+            .find(|i| i.message.as_deref() == Some("tick 1"))
+            .unwrap();
         assert_eq!(audit.goal_id, Some(f.goal));
         assert_eq!(audit.payload, json!({"n": 1}));
-        let call = page.items.iter().find(|i| i.source == FeedSource::ToolCall).unwrap();
-        assert_eq!(call.level, FeedLevel::Error, "non-retry-safe failure is an error");
+        let call = page
+            .items
+            .iter()
+            .find(|i| i.source == FeedSource::ToolCall)
+            .unwrap();
+        assert_eq!(
+            call.level,
+            FeedLevel::Error,
+            "non-retry-safe failure is an error"
+        );
         let model = page.items.iter().find(|i| i.at == t(55)).unwrap();
         assert_eq!(model.level, FeedLevel::Error);
         assert_eq!(model.message.as_deref(), Some("rate limit"));
-        let py = page.items.iter().find(|i| i.kind == "python_tool.error").unwrap();
+        let py = page
+            .items
+            .iter()
+            .find(|i| i.kind == "python_tool.error")
+            .unwrap();
         assert_eq!(py.message.as_deref(), Some("bad input"));
         assert!(py.title.contains("scorer") && py.title.contains("v2"));
     }
@@ -847,7 +881,15 @@ mod tests {
             .await
             .unwrap();
         let kinds: Vec<_> = page.items.iter().map(|i| i.kind.as_str()).collect();
-        assert_eq!(kinds, ["model_call.chat", "tool_call.failed", "approval.pending", "tick"]);
+        assert_eq!(
+            kinds,
+            [
+                "model_call.chat",
+                "tool_call.failed",
+                "approval.pending",
+                "tick"
+            ]
+        );
         assert!(page.items.iter().all(|i| i.run_id == Some(f.run)));
         assert!(!page.items.iter().any(|i| i.run_id == Some(f.other_run)));
 
@@ -859,7 +901,10 @@ mod tests {
             .await
             .unwrap();
         let kinds: Vec<_> = page.items.iter().map(|i| i.kind.as_str()).collect();
-        assert_eq!(kinds, ["model_call.chat", "execution.failed", "node.failed"]);
+        assert_eq!(
+            kinds,
+            ["model_call.chat", "execution.failed", "node.failed"]
+        );
         assert!(page.items.iter().all(|i| i.workflow_id == Some(f.wf)));
     }
 

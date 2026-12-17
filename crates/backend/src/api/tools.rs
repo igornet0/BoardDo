@@ -7,9 +7,9 @@ use boarddo_shared::v2::{
     ToolAction, ToolGrant, ToolOrigin, UpdateToolScheduleRequest, default_grant_role,
     validate_grant_role, validate_principal,
 };
-use uuid::Uuid;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::auth::AuthPrincipal;
 use crate::state::SharedState;
@@ -83,14 +83,22 @@ pub async fn list(_auth: AuthPrincipal, State(state): State<SharedState>) -> Api
     Ok(Json(json!({ "tools": svc.list().await? })))
 }
 
-pub async fn find(_auth: AuthPrincipal, State(state): State<SharedState>, Query(q): Query<FindQuery>) -> ApiResult {
+pub async fn find(
+    _auth: AuthPrincipal,
+    State(state): State<SharedState>,
+    Query(q): Query<FindQuery>,
+) -> ApiResult {
     let svc = ToolService::new(state.storage.clone());
     let query = q.q.unwrap_or_default();
     let limit = q.limit.unwrap_or(20);
     Ok(Json(json!({ "tools": svc.find(&query, limit).await? })))
 }
 
-pub async fn get(_auth: AuthPrincipal, State(state): State<SharedState>, Path(id): Path<String>) -> ApiResult {
+pub async fn get(
+    _auth: AuthPrincipal,
+    State(state): State<SharedState>,
+    Path(id): Path<String>,
+) -> ApiResult {
     let svc = ToolService::new(state.storage.clone());
     let tool = svc.resolve_tool(&id).await?;
     Ok(Json(svc.get_detail(tool.id).await?))
@@ -104,7 +112,11 @@ pub async fn create(
     Json(body): Json<CreateToolRequest>,
 ) -> ApiResult {
     let svc = ToolService::new(state.storage.clone());
-    let origin = if auth.is_owner() { ToolOrigin::User } else { ToolOrigin::Agent };
+    let origin = if auth.is_owner() {
+        ToolOrigin::User
+    } else {
+        ToolOrigin::Agent
+    };
     Ok(Json(svc.create_tool(body, auth.as_str(), origin).await?))
 }
 
@@ -135,7 +147,11 @@ pub async fn runtime(_auth: AuthPrincipal) -> ApiResult {
 }
 
 async fn runtime_status() -> ApiResult {
-    Ok(Json(tokio::task::spawn_blocking(runtime::status).await.map_err(|e| e.to_string())?))
+    Ok(Json(
+        tokio::task::spawn_blocking(runtime::status)
+            .await
+            .map_err(|e| e.to_string())?,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -150,7 +166,9 @@ pub async fn set_runtime(
     Json(body): Json<RuntimeBody>,
 ) -> ApiResult {
     require_owner(&auth)?;
-    runtime::select(&state.storage, body.python).await.map_err(ToolError::Invalid)?;
+    runtime::select(&state.storage, body.python)
+        .await
+        .map_err(ToolError::Invalid)?;
     runtime_status().await
 }
 
@@ -236,7 +254,11 @@ pub async fn test_run(
     Ok(Json(svc.test_tool_as(&id, body.input, &ctx).await?))
 }
 
-pub async fn delete(auth: AuthPrincipal, State(state): State<SharedState>, Path(id): Path<String>) -> ApiResult {
+pub async fn delete(
+    auth: AuthPrincipal,
+    State(state): State<SharedState>,
+    Path(id): Path<String>,
+) -> ApiResult {
     let svc = ToolService::new(state.storage.clone());
     Ok(Json(svc.delete_tool(&id, auth.as_str()).await?))
 }
@@ -256,7 +278,11 @@ pub async fn list_audit(
     let svc = ToolService::new(state.storage.clone());
     let tool = svc.resolve_tool(&id).await?;
     let limit = q.limit.unwrap_or(100).clamp(1, 1000);
-    let audit = state.storage.list_tool_audit(tool.id, limit).await.map_err(internal)?;
+    let audit = state
+        .storage
+        .list_tool_audit(tool.id, limit)
+        .await
+        .map_err(internal)?;
     Ok(Json(json!({ "audit": audit })))
 }
 
@@ -264,14 +290,26 @@ fn internal(e: impl std::fmt::Display) -> ApiError {
     ApiError(ToolError::Internal(e.to_string()))
 }
 
-pub async fn list_grants(_auth: AuthPrincipal, State(state): State<SharedState>, Path(id): Path<String>) -> ApiResult {
+pub async fn list_grants(
+    _auth: AuthPrincipal,
+    State(state): State<SharedState>,
+    Path(id): Path<String>,
+) -> ApiResult {
     let svc = ToolService::new(state.storage.clone());
     let tool = svc.resolve_tool(&id).await?;
-    let grants = state.storage.list_tool_grants(tool.id).await.map_err(internal)?;
+    let grants = state
+        .storage
+        .list_tool_grants(tool.id)
+        .await
+        .map_err(internal)?;
     let now = chrono::Utc::now();
     let mut out = Vec::with_capacity(grants.len());
     for g in grants {
-        let usage = state.storage.tool_grant_usage(g.id, now).await.map_err(internal)?;
+        let usage = state
+            .storage
+            .tool_grant_usage(g.id, now)
+            .await
+            .map_err(internal)?;
         let mut v = serde_json::to_value(&g).map_err(internal)?;
         v["live"] = json!(g.is_live(now));
         v["usage_24h"] = json!(usage);
@@ -295,7 +333,9 @@ pub async fn create_grant(
         return Err(ToolError::Invalid("the owner needs no grant".into()).into());
     }
     if body.max_runs_per_day == Some(0) || body.max_duration_ms_per_day == Some(0) {
-        return Err(ToolError::Invalid("a zero budget grants nothing; revoke instead".into()).into());
+        return Err(
+            ToolError::Invalid("a zero budget grants nothing; revoke instead".into()).into(),
+        );
     }
     let now = chrono::Utc::now();
     if body.expires_at.is_some_and(|e| e <= now) {
@@ -303,7 +343,8 @@ pub async fn create_grant(
     }
     let svc = ToolService::new(state.storage.clone());
     let tool = svc.resolve_tool(&id).await?;
-    svc.authorize_manage(&tool, auth.as_str(), ToolAction::Administer).await?;
+    svc.authorize_manage(&tool, auth.as_str(), ToolAction::Administer)
+        .await?;
     if body.principal == auth.as_str() {
         return Err(ToolError::Invalid("a principal can not grant itself".into()).into());
     }
@@ -320,15 +361,25 @@ pub async fn create_grant(
         created_by: auth.as_str().to_string(),
         created_at: now,
     };
-    state.storage.insert_tool_grant(&grant).await.map_err(internal)?;
-    svc.audit(&tool, auth.as_str(), "grant", None, json!({
-        "grant_id": grant.id,
-        "principal": grant.principal,
-        "role": grant.role,
-        "max_runs_per_day": grant.max_runs_per_day,
-        "max_duration_ms_per_day": grant.max_duration_ms_per_day,
-        "expires_at": grant.expires_at,
-    }))
+    state
+        .storage
+        .insert_tool_grant(&grant)
+        .await
+        .map_err(internal)?;
+    svc.audit(
+        &tool,
+        auth.as_str(),
+        "grant",
+        None,
+        json!({
+            "grant_id": grant.id,
+            "principal": grant.principal,
+            "role": grant.role,
+            "max_runs_per_day": grant.max_runs_per_day,
+            "max_duration_ms_per_day": grant.max_duration_ms_per_day,
+            "expires_at": grant.expires_at,
+        }),
+    )
     .await?;
     Ok(Json(serde_json::to_value(&grant).map_err(internal)?))
 }
@@ -348,16 +399,32 @@ pub async fn revoke_grant(
     let tool = svc.resolve_tool(&existing.tool_id.to_string()).await?;
     // A grantee may drop its own grant; otherwise administering the tool is required.
     if existing.principal != auth.as_str() {
-        svc.authorize_manage(&tool, auth.as_str(), ToolAction::Administer).await?;
+        svc.authorize_manage(&tool, auth.as_str(), ToolAction::Administer)
+            .await?;
     }
-    if !state.storage.revoke_tool_grant(grant_id, chrono::Utc::now()).await.map_err(internal)? {
+    if !state
+        .storage
+        .revoke_tool_grant(grant_id, chrono::Utc::now())
+        .await
+        .map_err(internal)?
+    {
         return Err(ToolError::NotFound("grant not found or already revoked".into()).into());
     }
-    let grant = state.storage.get_tool_grant(grant_id).await.map_err(internal)?;
-    svc.audit(&tool, auth.as_str(), "revoke", None, json!({
-        "grant_id": grant_id,
-        "principal": existing.principal,
-    }))
+    let grant = state
+        .storage
+        .get_tool_grant(grant_id)
+        .await
+        .map_err(internal)?;
+    svc.audit(
+        &tool,
+        auth.as_str(),
+        "revoke",
+        None,
+        json!({
+            "grant_id": grant_id,
+            "principal": existing.principal,
+        }),
+    )
     .await?;
     Ok(Json(json!({ "revoked": grant_id, "grant": grant })))
 }
@@ -377,12 +444,20 @@ pub async fn list_runs(
     let svc = ToolService::new(state.storage.clone());
     let tool = svc.resolve_tool(&id).await?;
     let limit = q.limit.unwrap_or(50).clamp(1, 500);
-    let runs = state.storage.list_tool_runs(tool.id, limit).await.map_err(internal)?;
+    let runs = state
+        .storage
+        .list_tool_runs(tool.id, limit)
+        .await
+        .map_err(internal)?;
     Ok(Json(json!({ "runs": runs })))
 }
 
 pub async fn list_schedules(_auth: AuthPrincipal, State(state): State<SharedState>) -> ApiResult {
-    let schedules = state.storage.list_tool_schedules().await.map_err(internal)?;
+    let schedules = state
+        .storage
+        .list_tool_schedules()
+        .await
+        .map_err(internal)?;
     Ok(Json(json!({ "schedules": schedules })))
 }
 
@@ -414,7 +489,12 @@ pub async fn delete_schedule(
     Path(id): Path<Uuid>,
 ) -> ApiResult {
     require_owner(&auth)?;
-    if !state.storage.delete_tool_schedule(id).await.map_err(internal)? {
+    if !state
+        .storage
+        .delete_tool_schedule(id)
+        .await
+        .map_err(internal)?
+    {
         return Err(ToolError::NotFound("schedule not found".into()).into());
     }
     Ok(Json(json!({ "deleted": id })))
