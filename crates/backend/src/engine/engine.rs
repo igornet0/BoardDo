@@ -61,6 +61,28 @@ impl Engine {
         self
     }
 
+    /// Test hook: return `output` for `node_id` without running its handler.
+    /// Used by integration tests whose mock servers live on loopback, which
+    /// the SSRF guard deliberately blocks for real requests.
+    #[doc(hidden)]
+    pub fn with_test_http_stub(mut self, node_id: &str, output: Value) -> Self {
+        let mut stubs = std::collections::HashMap::new();
+        stubs.insert(node_id.to_string(), output);
+        self = self.add_test_stubs(stubs);
+        self
+    }
+
+    fn add_test_stubs(mut self, stubs: std::collections::HashMap<String, Value>) -> Self {
+        let existing = self
+            .executor
+            .node_stubs()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()));
+        let merged: std::collections::HashMap<String, Value> = existing.chain(stubs).collect();
+        self.executor = Arc::new(Executor::new(self.registry.clone()).with_node_stubs(merged));
+        self
+    }
+
     pub fn with_custom_tools(mut self, custom_tools: Arc<dyn CustomToolGateway>) -> Self {
         self.custom_tools = custom_tools;
         self
@@ -156,6 +178,35 @@ impl Engine {
         tool_scope: Option<std::sync::Arc<boarddo_shared::v2::ToolScope>>,
         on_event: Option<&EventSink>,
     ) -> ExecutionResult {
+        self.execute_cancellable(
+            execution_id,
+            workflow_id,
+            workflow_version,
+            definition,
+            trigger,
+            trigger_source,
+            tool_scope,
+            None,
+            on_event,
+        )
+        .await
+    }
+
+    /// Like [`execute_scoped`] with a cancellation token that aborts the
+    /// in-flight node (status becomes `Cancelled`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn execute_cancellable(
+        &self,
+        execution_id: Uuid,
+        workflow_id: Uuid,
+        workflow_version: u32,
+        definition: &WorkflowDefinition,
+        trigger: Value,
+        trigger_source: Option<&str>,
+        tool_scope: Option<std::sync::Arc<boarddo_shared::v2::ToolScope>>,
+        cancel: Option<tokio_util::sync::CancellationToken>,
+        on_event: Option<&EventSink>,
+    ) -> ExecutionResult {
         let ctx = ExecutionContext::with_source(
             execution_id,
             workflow_id,
@@ -171,7 +222,8 @@ impl Engine {
         .with_custom_tools(self.custom_tools.clone())
         .with_media(self.media.clone())
         .with_journal(self.journal.clone())
-        .with_tool_scope(tool_scope);
+        .with_tool_scope(tool_scope)
+        .with_cancel(cancel.unwrap_or_default());
 
         if let Err(errors) = self.validate(definition) {
             let msg = format!("Workflow validation failed: {}", errors.join("; "));

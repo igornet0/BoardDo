@@ -523,7 +523,10 @@ fn usage_from_value(v: &Value) -> Option<AgentUsage> {
 
 fn internal(err: anyhow::Error) -> (StatusCode, String) {
     tracing::error!(error = %err, "agent api error");
-    (StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal server error".to_string(),
+    )
 }
 
 #[cfg(test)]

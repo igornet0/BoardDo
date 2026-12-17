@@ -40,7 +40,11 @@ pub fn router() -> Router<SharedState> {
 }
 
 fn internal(e: anyhow::Error) -> ApiError {
-    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    tracing::error!(error = %e, "internal error");
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal server error".to_string(),
+    )
 }
 
 fn bad(err: String) -> ApiError {
@@ -383,7 +387,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::objectives::tests::{call, serve_api, test_state};
+    use crate::objectives::tests::{OWNER_TEST_TOKEN, authed_client, call, serve_api, test_state};
 
     async fn seed_lead(state: &SharedState) -> Lead {
         let spec = crate::agent_runtime::spec_from_request(CreateGoalRequest {
@@ -462,7 +466,7 @@ mod tests {
     async fn crud_pipeline_and_summary() {
         let state = test_state().await;
         let api = serve_api(state.clone()).await;
-        let c = reqwest::Client::new();
+        let c = authed_client(OWNER_TEST_TOKEN);
 
         // validation
         assert_eq!(

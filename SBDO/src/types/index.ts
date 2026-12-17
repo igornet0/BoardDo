@@ -65,6 +65,7 @@ export interface WorkflowSummary {
 export interface CreateWorkflowRequest {
   name: string
   description?: string
+  status?: WorkflowStatus
   nodes?: WorkflowNode[]
   edges?: WorkflowEdge[]
 }

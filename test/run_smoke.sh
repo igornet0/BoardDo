@@ -92,5 +92,10 @@ until curl -fsS "${BASE}/api/health" >/dev/null 2>&1; do
   sleep 0.25
 done
 
+# Protected routes require the owner token. If the caller did not supply one,
+# read the token the server generated into <data_dir>/api_token (0600).
+if [[ -z "${BOARDDO_API_TOKEN:-}" && -f "$DATA_DIR/api_token" ]]; then
+  export BOARDDO_API_TOKEN="$(cat "$DATA_DIR/api_token")"
+fi
 export BOARDDO_BASE_URL="$BASE"
 python3 -m unittest discover -s "$ROOT/test/integration" -p 'test_*.py' -v

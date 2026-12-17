@@ -51,7 +51,10 @@ pub fn router() -> Router<SharedState> {
 
 fn internal(err: anyhow::Error) -> (StatusCode, String) {
     tracing::error!(error = %err, "goals api error");
-    (StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal server error".to_string(),
+    )
 }
 
 async fn list_goals(

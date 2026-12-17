@@ -54,7 +54,11 @@ impl LedgerParams {
 }
 
 fn internal(e: anyhow::Error) -> ApiError {
-    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    tracing::error!(error = %e, "internal error");
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal server error".to_string(),
+    )
 }
 
 async fn list_entries(
@@ -94,7 +98,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::objectives::tests::{call, serve_api, test_state};
+    use crate::objectives::tests::{OWNER_TEST_TOKEN, authed_client, call, serve_api, test_state};
 
     fn entry(model: &str, inp: u64, out: u64, days_ago: i64, scope: LedgerScope) -> LedgerEntry {
         let mut e = crate::ledger::chat_entry(
@@ -125,7 +129,7 @@ mod tests {
             state.storage.insert_ledger_entry(&e).await.unwrap();
         }
         let api = serve_api(state).await;
-        let c = reqwest::Client::new();
+        let c = authed_client(OWNER_TEST_TOKEN);
 
         let rows = call(
             &c,

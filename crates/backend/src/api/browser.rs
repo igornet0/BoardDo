@@ -26,8 +26,11 @@ pub async fn solve(Json(body): Json<Value>) -> Json<Value> {
         .unwrap_or("")
         .trim()
         .to_string();
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Json(json!({ "ok": false, "error": "url must be http(s)" }));
+    // Same SSRF policy as the `web.*` nodes: no localhost, RFC1918,
+    // link-local or metadata targets, and only http(s).
+    let policy = boarddo_shared::v2::WebPolicy::default();
+    if let Err(err) = policy.check_url(&url) {
+        return Json(json!({ "ok": false, "error": format!("url rejected: {err}") }));
     }
     let Some(bin) = browser_supervisor::find_binary() else {
         return Json(json!({ "ok": false, "error": "RustBrowser is not built (make browser)" }));

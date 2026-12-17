@@ -91,5 +91,8 @@ pub async fn list_changelogs(
 
 fn internal(err: anyhow::Error) -> (StatusCode, String) {
     tracing::error!(error = %err, "internal error");
-    (StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal server error".to_string(),
+    )
 }

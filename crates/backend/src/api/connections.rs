@@ -70,5 +70,8 @@ pub async fn test(
 fn internal(err: anyhow::Error) -> (StatusCode, String) {
     // Never include secret material in error strings from crypto — map generically.
     tracing::error!(error = %err, "connection api error");
-    (StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal server error".to_string(),
+    )
 }

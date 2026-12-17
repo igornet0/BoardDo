@@ -25,6 +25,9 @@ def request_json(
 ) -> Any:
     data = None
     headers = {"Accept": "application/json"}
+    token = os.environ.get("BOARDDO_API_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     if body is not None:
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"

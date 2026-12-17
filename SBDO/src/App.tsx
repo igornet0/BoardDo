@@ -136,10 +136,13 @@ export default function App() {
   }, [])
 
   const setNodesTracked = useCallback(
-    (updater: BoardNode[] | ((prev: BoardNode[]) => BoardNode[])) => {
+    (
+      updater: BoardNode[] | ((prev: BoardNode[]) => BoardNode[]),
+      opts?: { recordHistory?: boolean },
+    ) => {
       setNodes((prev) => {
         const next = typeof updater === 'function' ? updater(prev) : updater
-        pushHistory(next, edges)
+        if (opts?.recordHistory !== false) pushHistory(next, edges)
         setDirty(true)
         return next
       })
@@ -148,10 +151,13 @@ export default function App() {
   )
 
   const setEdgesTracked = useCallback(
-    (updater: Edge[] | ((prev: Edge[]) => Edge[])) => {
+    (
+      updater: Edge[] | ((prev: Edge[]) => Edge[]),
+      opts?: { recordHistory?: boolean },
+    ) => {
       setEdges((prev) => {
         const next = typeof updater === 'function' ? updater(prev) : updater
-        pushHistory(nodes, next)
+        if (opts?.recordHistory !== false) pushHistory(nodes, next)
         setDirty(true)
         return next
       })
@@ -228,8 +234,17 @@ export default function App() {
   }, [message])
 
   useEffect(() => {
-    const socket = new WebSocket(wsUrl())
-    socket.onmessage = (ev) => {
+    let socket: WebSocket | null = null
+    let closed = false
+    let retry: number | undefined
+    let attempt = 0
+
+    const connect = () => {
+      socket = new WebSocket(wsUrl())
+      socket.onopen = () => {
+        attempt = 0
+      }
+      socket.onmessage = (ev) => {
       try {
         const event = JSON.parse(ev.data as string) as ExecutionEvent
         if (event.type === 'node.started') {
@@ -283,8 +298,23 @@ export default function App() {
       } catch {
         /* ignore malformed */
       }
+      }
+      socket.onclose = () => {
+        if (closed) return
+        // Reconnect with capped exponential backoff; the WS guard rejects
+        // unauthenticated upgrades, so a missing token surfaces as 401.
+        attempt += 1
+        const delay = Math.min(1500 * 2 ** Math.min(attempt, 5), 30000)
+        retry = window.setTimeout(connect, delay)
+      }
     }
-    return () => socket.close()
+
+    connect()
+    return () => {
+      closed = true
+      if (retry) window.clearTimeout(retry)
+      socket?.close()
+    }
   }, [workflowId])
 
   useEffect(() => {
@@ -520,6 +550,7 @@ export default function App() {
         const created = await createWorkflow({
           name: workflowName,
           description: workflowDescription,
+          status,
           nodes: graph.nodes,
           edges: graph.edges,
         })
@@ -633,6 +664,8 @@ export default function App() {
     if (!id) {
       const created = await createWorkflow({
         name: workflowName,
+        description: workflowDescription,
+        status: runtimeArmed ? 'active' : 'draft',
         nodes: graph.nodes,
         edges: graph.edges,
       })
@@ -897,8 +930,8 @@ export default function App() {
           selectedId={selectedId}
           runStatuses={runStatuses}
           nodeDurations={nodeDurations}
-          onNodesChange={(n) => setNodesTracked(n)}
-          onEdgesChange={(e) => setEdgesTracked(e)}
+          onNodesChange={(n, opts) => setNodesTracked(n, opts)}
+          onEdgesChange={(e, opts) => setEdgesTracked(e, opts)}
           onSelect={(id) => {
             if (agentSelectMode && id) {
               setAgentPinnedIds((ids) =>

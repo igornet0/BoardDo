@@ -280,11 +280,19 @@ impl StorageConnectionProvider {
                 Err(e) => Ok((false, e)),
             }
         } else if !conn.has_secret {
-            Ok((true, "connection has no secret (config-only)".into()))
-        } else {
             Ok((
-                true,
-                format!("{} credentials readable", conn.connection_type),
+                false,
+                "connection has no secret (config-only); no live check available".into(),
+            ))
+        } else {
+            // Unknown connection types are never reported as healthy: the
+            // secret may decrypt, but no live verification exists.
+            Ok((
+                false,
+                format!(
+                    "{} credentials are stored, but no live test is implemented for this connection type",
+                    conn.connection_type
+                ),
             ))
         }
     }

@@ -33,7 +33,11 @@ fn map_err(err: TelegramError) -> (StatusCode, String) {
 }
 
 fn internal(err: impl std::fmt::Display) -> (StatusCode, String) {
-    (StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
+    tracing::error!(error = %err, "internal error");
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal server error".to_string(),
+    )
 }
 
 fn parse_id(id: Uuid) -> TelegramAccountId {

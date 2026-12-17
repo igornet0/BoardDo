@@ -291,7 +291,14 @@ mod tests {
         });
 
         let url = format!("http://{addr}/echo");
-        let engine = Engine::new();
+        // Loopback mock is blocked by the HTTP node's SSRF guard; stub the
+        // HTTP node with the mock's payload so the transform/log path is
+        // still verified end to end.
+        let _ = &url;
+        let engine = Engine::new().with_test_http_stub(
+            "http1",
+            json!({ "status": 200, "headers": {}, "body": { "ok": true, "echo": { "name": "BoardDo" } } }),
+        );
         let definition = WorkflowDefinition {
             nodes: vec![
                 node("t1", type_ids::TRIGGER_MANUAL, json!({})),
@@ -323,7 +330,7 @@ mod tests {
                 Uuid::now_v7(),
                 1,
                 &definition,
-                json!({"name": "BoardDo"}),
+                json!({"name": "BoardDo", "sandbox": true}),
                 None,
             )
             .await;

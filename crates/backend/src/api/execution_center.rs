@@ -83,7 +83,11 @@ struct StateParams {
 }
 
 fn internal(e: anyhow::Error) -> ApiError {
-    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    tracing::error!(error = %e, "internal error");
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal server error".to_string(),
+    )
 }
 
 async fn feed(
@@ -122,7 +126,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::objectives::tests::{call, serve_api, test_state};
+    use crate::objectives::tests::{OWNER_TEST_TOKEN, authed_client, call, serve_api, test_state};
 
     /// A workflow with one failed and one completed execution, `mins_ago`
     /// apart from now.
@@ -166,7 +170,7 @@ mod tests {
         let state = test_state().await;
         let wf = seed(&state).await;
         let api = serve_api(state).await;
-        let c = reqwest::Client::new();
+        let c = authed_client(OWNER_TEST_TOKEN);
 
         for bad in [
             "sources=workflow,bogus",
@@ -232,7 +236,7 @@ mod tests {
         let state = test_state().await;
         seed(&state).await;
         let api = serve_api(state).await;
-        let c = reqwest::Client::new();
+        let c = authed_client(OWNER_TEST_TOKEN);
 
         for bad in ["0", "-5", "100000"] {
             assert_eq!(

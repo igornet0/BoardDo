@@ -31,7 +31,17 @@ const SECRET_HEADER: &str = "x-telegram-bot-api-secret-token";
 const DEFAULT_ERROR_LIMIT: u32 = 50;
 const MAX_ERROR_LIMIT: u32 = 500;
 
-pub fn router() -> Router<SharedState> {
+/// Public part of the outreach API: the inbound Telegram webhook only
+/// (authenticated by the per-connection secret header).
+pub fn public_router() -> Router<SharedState> {
+    Router::new()
+        .route("/outreach/webhook/{connection_id}", post(inbound_webhook))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+}
+
+/// Owner-only outreach API. The router-level guard rejects missing/invalid
+/// tokens with 401 before the handlers' own `owner()` checks (403).
+pub fn router(state: SharedState) -> Router<SharedState> {
     Router::new()
         .route(
             "/outreach/campaigns",
@@ -72,7 +82,10 @@ pub fn router() -> Router<SharedState> {
             "/outreach/connections/{id}/webhook",
             post(register_webhook).delete(remove_webhook),
         )
-        .route("/outreach/webhook/{connection_id}", post(inbound_webhook))
+        .layer(axum::middleware::from_fn_with_state(
+            state,
+            crate::auth::require_auth,
+        ))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
 

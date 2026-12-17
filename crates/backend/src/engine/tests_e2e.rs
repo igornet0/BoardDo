@@ -219,7 +219,15 @@ mod tests {
         let wf_json = serde_json::to_value(&definition).unwrap();
         assert_no_token_leak("workflow definition", &wf_json);
 
-        let engine = Engine::with_connections(provider.clone());
+        // The HTTP node's SSRF policy blocks 127.0.0.1 by design (the mock
+        // server lives there). This end-to-end test covers webhook trigger →
+        // data transform → condition → Telegram; the HTTP step is replaced by
+        // a stub handler that returns the same mock payload, so the SSRF guard
+        // stays on for every real request.
+        let engine = Engine::with_connections(provider.clone()).with_test_http_stub(
+            "http1",
+            json!({ "status": 200, "headers": {}, "body": { "amount": 150, "currency": "USD" } }),
+        );
         let result = engine
             .execute_with_source(
                 Uuid::now_v7(),

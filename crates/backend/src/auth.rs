@@ -16,7 +16,7 @@
 use std::path::Path;
 
 use axum::Json;
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
@@ -80,6 +80,43 @@ impl ApiAuth {
         found
     }
 
+    /// Authenticate a raw token (HTTP `Authorization`, WS query/subprotocol).
+    pub fn principal_for_token(&self, token: &str) -> Option<&str> {
+        self.principal_for(token)
+    }
+
+    /// Authenticate a WebSocket upgrade request: `?token=` query parameter or
+    /// `Sec-WebSocket-Protocol: boarddo.<token>` (browsers cannot set headers
+    /// on WS).
+    pub fn principal_from_ws(&self, parts: &Parts) -> Option<AuthPrincipal> {
+        let mut token: Option<String> = None;
+        if let Some(q) = parts.uri.query() {
+            for pair in q.split('&') {
+                if let Some((k, v)) = pair.split_once('=')
+                    && k == "token"
+                {
+                    token = Some(v.to_string());
+                }
+            }
+        }
+        if token.is_none()
+            && let Some(proto) = parts
+                .headers
+                .get("sec-websocket-protocol")
+                .and_then(|v| v.to_str().ok())
+        {
+            for p in proto.split(',') {
+                let p = p.trim();
+                if let Some(t) = p.strip_prefix("boarddo.") {
+                    token = Some(t.to_string());
+                }
+            }
+        }
+        let token = token.filter(|t| !t.is_empty())?;
+        self.principal_for(&token)
+            .map(|p| AuthPrincipal(p.to_string()))
+    }
+
     pub fn principals(&self) -> Vec<&str> {
         self.entries.iter().map(|(_, p)| p.as_str()).collect()
     }
@@ -132,12 +169,12 @@ fn load_or_create_token_file(data_dir: &Path) -> anyhow::Result<String> {
     let mut bytes = [0u8; 32];
     rand::rngs::OsRng.fill_bytes(&mut bytes);
     let token = hex::encode(bytes);
-    write_private(&path, &token)?;
+    write_private(&path, token.as_bytes())?;
     Ok(token)
 }
 
 #[cfg(unix)]
-fn write_private(path: &Path, content: &str) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &Path, content: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let mut f = std::fs::OpenOptions::new()
@@ -146,11 +183,11 @@ fn write_private(path: &Path, content: &str) -> std::io::Result<()> {
         .truncate(true)
         .mode(0o600)
         .open(path)?;
-    f.write_all(content.as_bytes())
+    f.write_all(content)
 }
 
 #[cfg(not(unix))]
-fn write_private(path: &Path, content: &str) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &Path, content: &[u8]) -> std::io::Result<()> {
     std::fs::write(path, content)
 }
 
@@ -213,6 +250,35 @@ impl FromRequestParts<SharedState> for AuthPrincipal {
     }
 }
 
+/// Route-level guard used by routers whose handlers do not extract
+/// `AuthPrincipal` themselves. Returns 401 without a valid token.
+pub async fn require_auth(
+    State(state): State<SharedState>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if request.extensions().get::<AuthPrincipal>().is_some() {
+        return next.run(request).await;
+    }
+    let mut parts = request.into_parts();
+    match AuthPrincipal::from_request_parts(&mut parts.0, &state).await {
+        Ok(principal) => {
+            let mut request = axum::extract::Request::from_parts(parts.0, parts.1);
+            request.extensions_mut().insert(principal);
+            next.run(request).await
+        }
+        Err(rejection) => rejection.into_response(),
+    }
+}
+
+/// Authenticate a WebSocket upgrade from `?token=` / `Sec-WebSocket-Protocol`.
+pub fn authenticate_ws(parts: &Parts, state: &SharedState) -> Result<AuthPrincipal, AuthRejection> {
+    state
+        .auth
+        .principal_from_ws(parts)
+        .ok_or(AuthRejection("missing or invalid API token"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,5 +337,43 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn parts_with_uri(uri: &str, proto: Option<&str>) -> Parts {
+        let mut b = axum::http::Request::builder().uri(uri);
+        if let Some(p) = proto {
+            b = b.header("sec-websocket-protocol", p);
+        }
+        b.body(()).unwrap().into_parts().0
+    }
+
+    #[test]
+    fn ws_auth_from_query_and_subprotocol() {
+        let auth = ApiAuth::empty()
+            .with_token("user", "owner-token-0123456789abcdef")
+            .unwrap();
+        let ok = auth
+            .principal_from_ws(&parts_with_uri(
+                "/ws?token=owner-token-0123456789abcdef",
+                None,
+            ))
+            .unwrap();
+        assert!(ok.is_owner());
+        let ok = auth
+            .principal_from_ws(&parts_with_uri(
+                "/ws",
+                Some("boarddo.owner-token-0123456789abcdef"),
+            ))
+            .unwrap();
+        assert!(ok.is_owner());
+        assert!(
+            auth.principal_from_ws(&parts_with_uri("/ws", None))
+                .is_none(),
+            "no token must be rejected"
+        );
+        assert!(
+            auth.principal_from_ws(&parts_with_uri("/ws?token=wrong", None))
+                .is_none()
+        );
     }
 }

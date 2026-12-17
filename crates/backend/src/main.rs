@@ -68,6 +68,15 @@ async fn main() -> anyhow::Result<()> {
             "tool calls interrupted by restart need manual resolution (/api/tool-journal)"
         );
     }
+    // Executions left `running` by a crash/kill can never finish: mark them
+    // failed so the UI and API do not show zombie runs forever.
+    let recovered_executions = storage.recover_running_executions().await?;
+    if recovered_executions > 0 {
+        tracing::warn!(
+            recovered_executions,
+            "executions interrupted by restart marked failed"
+        );
+    }
     // Tool runs left `running` by a crash have an unknown effect: they are
     // marked interrupted and their idempotency keys are never re-executed.
     let interrupted_runs = storage
@@ -81,6 +90,7 @@ async fn main() -> anyhow::Result<()> {
 
     let secrets_store = Arc::new(EncryptedSqliteSecretStore::from_env(
         storage.pool().clone(),
+        &data_dir,
     )?);
     secrets_store.migrate().await?;
 
@@ -127,9 +137,13 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(%addr, "SmartDo listening");
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal(telegram))
-        .await?;
+    // `ConnectInfo<SocketAddr>` is required by the webhook rate limiter.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal(telegram))
+    .await?;
     // A BoardDo-managed RustBrowser goes down with us (it also exits on stdin EOF).
     crate::integrations::browser::shared().shutdown().await;
 

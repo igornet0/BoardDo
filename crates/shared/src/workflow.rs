@@ -11,6 +11,9 @@ pub struct CreateWorkflowRequest {
     pub name: String,
     #[serde(default)]
     pub description: String,
+    /// Initial status; omitted means `draft`.
+    #[serde(default)]
+    pub status: WorkflowStatus,
     #[serde(default)]
     pub nodes: Vec<Node>,
     #[serde(default)]

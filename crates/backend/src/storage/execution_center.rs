@@ -634,6 +634,10 @@ impl Storage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use boarddo_shared::{
+        CreateWorkflowRequest, ExecutionChangelogEntry, ExecutionStatus, Node, NodeExecution,
+        Position, WorkflowStatus,
+    };
     use chrono::{Duration, TimeZone};
     use sqlx::sqlite::SqlitePoolOptions;
 
@@ -1084,5 +1088,206 @@ mod tests {
         assert_eq!(late.failed_total, 0);
         assert_eq!(late.attention_total, 3);
         let _ = f;
+    }
+
+    // ── finish_execution idempotency, input redaction, recovery ─────────────
+
+    fn node_exec(execution_id: Uuid, node_id: &str, input: Value) -> NodeExecution {
+        NodeExecution {
+            id: Uuid::now_v7(),
+            execution_id,
+            node_id: node_id.into(),
+            status: ExecutionStatus::Completed,
+            input,
+            output: Some(json!({"ok": true})),
+            error: None,
+            started_at: t(1),
+            finished_at: Some(t(2)),
+            duration_ms: Some(1000),
+        }
+    }
+
+    async fn running_execution(s: &Storage) -> (Uuid, Uuid) {
+        let wf = Uuid::now_v7();
+        let ex = Uuid::now_v7();
+        exec(
+            s,
+            "INSERT INTO workflows (id, name, description, version, status, definition, created_at, updated_at)
+             VALUES (?, 'W', '', 1, 'draft', '{}', ?, ?)",
+            &[o(wf), o(t(0).to_rfc3339()), o(t(0).to_rfc3339())],
+        )
+        .await;
+        s.create_execution(ex, wf, 1, "manual", &json!({}))
+            .await
+            .unwrap();
+        (wf, ex)
+    }
+
+    #[tokio::test]
+    async fn finish_execution_is_idempotent() {
+        let s = storage().await;
+        let (_wf, ex) = running_execution(&s).await;
+        let first = node_exec(ex, "http", json!({"a": 1}));
+        s.finish_execution(ex, ExecutionStatus::Completed, None, &[first.clone()])
+            .await
+            .unwrap();
+        // Duplicate finish (retry / second caller) with the same rows must
+        // not fail on the primary key nor overwrite the first terminal state.
+        s.finish_execution(
+            ex,
+            ExecutionStatus::Failed,
+            Some("late".into()),
+            &[first.clone()],
+        )
+        .await
+        .unwrap();
+
+        let got = s.get_execution(ex).await.unwrap().unwrap();
+        assert_eq!(got.status, ExecutionStatus::Completed);
+        assert_eq!(got.error, None);
+        let nodes = s.get_node_executions(ex).await.unwrap();
+        assert_eq!(nodes.len(), 1, "duplicate node row inserted");
+        assert_eq!(nodes[0].id, first.id);
+    }
+
+    #[tokio::test]
+    async fn finish_execution_redacts_secrets_from_node_input() {
+        let s = storage().await;
+        let (_wf, ex) = running_execution(&s).await;
+        let ne = node_exec(
+            ex,
+            "http",
+            json!({
+                "trigger": {"headers": {"Authorization": "Bearer supersecret"}},
+                "variables": {"api_key": "sk-123", "password": "hunter2", "token": "tok-xyz"}
+            }),
+        );
+        s.finish_execution(ex, ExecutionStatus::Completed, None, &[ne])
+            .await
+            .unwrap();
+        let raw: String =
+            sqlx::query_scalar("SELECT input FROM node_executions WHERE execution_id = ?")
+                .bind(ex.to_string())
+                .fetch_one(s.pool())
+                .await
+                .unwrap();
+        assert!(!raw.contains("supersecret"), "{raw}");
+        assert!(!raw.contains("sk-123"), "{raw}");
+        assert!(!raw.contains("hunter2"), "{raw}");
+        assert!(!raw.contains("tok-xyz"), "{raw}");
+        assert!(raw.contains("[REDACTED]"), "{raw}");
+    }
+
+    #[tokio::test]
+    async fn recover_running_executions_marks_failed() {
+        let s = storage().await;
+        let (_wf, ex) = running_execution(&s).await;
+        let (_wf2, done) = running_execution(&s).await;
+        s.finish_execution(done, ExecutionStatus::Completed, None, &[])
+            .await
+            .unwrap();
+        s.create_execution_changelog(ex, _wf, "manual", &json!({}), &[])
+            .await
+            .unwrap();
+        s.append_execution_changelog(
+            ex,
+            &[ExecutionChangelogEntry {
+                at: t(1),
+                kind: "node.started".into(),
+                node_id: Some("a".into()),
+                message: None,
+                status: None,
+                error: None,
+                duration_ms: None,
+                output: None,
+            }],
+            None,
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+
+        let n = s.recover_running_executions().await.unwrap();
+        assert_eq!(n, 1);
+
+        let got = s.get_execution(ex).await.unwrap().unwrap();
+        assert_eq!(got.status, ExecutionStatus::Failed);
+        assert_eq!(got.error.as_deref(), Some("interrupted by server restart"));
+        assert!(got.finished_at.is_some());
+        let log = s.get_execution_changelog(ex).await.unwrap().unwrap();
+        assert_eq!(log.status, ExecutionStatus::Failed);
+        // Terminal executions are untouched by recovery.
+        let done = s.get_execution(done).await.unwrap().unwrap();
+        assert_eq!(done.status, ExecutionStatus::Completed);
+        // Second run is a no-op.
+        assert_eq!(s.recover_running_executions().await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn create_workflow_persists_status_and_version_atomically() {
+        let s = storage().await;
+        let wf = s
+            .create_workflow(CreateWorkflowRequest {
+                name: "W".into(),
+                description: String::new(),
+                status: WorkflowStatus::Active,
+                nodes: vec![Node {
+                    id: "t".into(),
+                    type_id: "trigger.manual".into(),
+                    category: None,
+                    position: Position::default(),
+                    config: json!({}),
+                }],
+                edges: vec![],
+            })
+            .await
+            .unwrap();
+        assert_eq!(wf.status, WorkflowStatus::Active);
+        let versions: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM workflow_versions WHERE workflow_id = ?")
+                .bind(wf.id.to_string())
+                .fetch_one(s.pool())
+                .await
+                .unwrap();
+        assert_eq!(versions, 1);
+        let got = s.get_workflow(wf.id).await.unwrap().unwrap();
+        assert_eq!(got.status, WorkflowStatus::Active);
+    }
+
+    #[tokio::test]
+    async fn concurrent_changelog_appends_do_not_lose_events() {
+        let s = storage().await;
+        let (_wf, ex) = running_execution(&s).await;
+        s.create_execution_changelog(ex, _wf, "manual", &json!({}), &[])
+            .await
+            .unwrap();
+        // Two concurrent writers: read-modify-write without a transaction
+        // would drop one of the events.
+        let entry = |node: &str| ExecutionChangelogEntry {
+            at: t(1),
+            kind: "node.started".into(),
+            node_id: Some(node.into()),
+            message: None,
+            status: None,
+            error: None,
+            duration_ms: None,
+            output: None,
+        };
+        let ea = [entry("a")];
+        let eb = [entry("b")];
+        let (a, b) = tokio::join!(
+            s.append_execution_changelog(ex, &ea, None, None, false),
+            s.append_execution_changelog(ex, &eb, None, None, false),
+        );
+        a.unwrap();
+        b.unwrap();
+        let log = s.get_execution_changelog(ex).await.unwrap().unwrap();
+        let started = log
+            .entries
+            .iter()
+            .filter(|e| e.kind == "node.started")
+            .count();
+        assert_eq!(started, 2, "{:?}", log.entries);
     }
 }

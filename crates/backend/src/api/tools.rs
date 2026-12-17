@@ -287,7 +287,8 @@ pub async fn list_audit(
 }
 
 fn internal(e: impl std::fmt::Display) -> ApiError {
-    ApiError(ToolError::Internal(e.to_string()))
+    tracing::error!(error = %e, "internal error");
+    ApiError(ToolError::Internal("internal server error".to_string()))
 }
 
 pub async fn list_grants(

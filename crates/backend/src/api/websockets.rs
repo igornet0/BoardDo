@@ -1,17 +1,33 @@
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use futures::{SinkExt, StreamExt};
 use serde_json::json;
 use tglib::TelegramEvent;
 use tokio_stream::wrappers::BroadcastStream;
 
+use crate::auth::authenticate_ws;
 use crate::state::SharedState;
 
-pub async fn ws_handler(
-    ws: WebSocketUpgrade,
+/// Route-level guard for WebSocket upgrades. Rejects with 401 before the
+/// upgrade is considered (so missing/invalid tokens never see 426/101),
+/// authenticating from `?token=` or `Sec-WebSocket-Protocol: boarddo.<token>`.
+pub async fn ws_auth_middleware(
     State(state): State<SharedState>,
-) -> impl IntoResponse {
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let (parts, body) = req.into_parts();
+    match authenticate_ws(&parts, &state) {
+        Ok(_) => {
+            next.run(axum::extract::Request::from_parts(parts, body))
+                .await
+        }
+        Err(rejection) => rejection.into_response(),
+    }
+}
+
+pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<SharedState>) -> Response {
     ws.on_upgrade(move |socket| handle_socket(socket, state))
 }
 
@@ -57,14 +73,11 @@ async fn handle_socket(socket: WebSocket, state: SharedState) {
 pub async fn telegram_ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<SharedState>,
-) -> impl IntoResponse {
+) -> Response {
     ws.on_upgrade(move |socket| handle_telegram_socket(socket, state))
 }
 
-pub async fn goals_ws_handler(
-    ws: WebSocketUpgrade,
-    State(state): State<SharedState>,
-) -> impl IntoResponse {
+pub async fn goals_ws_handler(ws: WebSocketUpgrade, State(state): State<SharedState>) -> Response {
     ws.on_upgrade(move |socket| handle_goals_socket(socket, state))
 }
 

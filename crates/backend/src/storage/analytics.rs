@@ -577,6 +577,7 @@ mod tests {
             .create_workflow(CreateWorkflowRequest {
                 name: "wf".into(),
                 description: String::new(),
+                status: Default::default(),
                 nodes: vec![],
                 edges: vec![],
             })

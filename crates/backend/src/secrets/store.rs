@@ -1,7 +1,12 @@
 //! Local AES-256-GCM secret store backed by SQLite.
 //!
-//! Key source: `BOARDDO_SECRETS_KEY` (64 hex chars = 32 bytes).
-//! If unset, a deterministic local-dev key is derived (log a warning).
+//! Key source, in order:
+//! 1. `BOARDDO_SECRETS_KEY` (64 hex chars = 32 bytes);
+//! 2. `<data_dir>/secrets.key` (0600), generated randomly on first start;
+//! 3. a deterministic local-dev key — only when `BOARDDO_ALLOW_DEV_KEY=1`.
+//!
+//! Without (1) or (2) the store refuses to start unless (3) is set, so a
+//! predictable key is never silently used.
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -26,8 +31,8 @@ impl EncryptedSqliteSecretStore {
         Self { pool, cipher }
     }
 
-    pub fn from_env(pool: SqlitePool) -> anyhow::Result<Self> {
-        let key = load_master_key()?;
+    pub fn from_env(pool: SqlitePool, data_dir: &std::path::Path) -> anyhow::Result<Self> {
+        let key = load_master_key(data_dir)?;
         Ok(Self::new(pool, key))
     }
 
@@ -111,27 +116,58 @@ impl SecretStore for EncryptedSqliteSecretStore {
     }
 }
 
-fn load_master_key() -> anyhow::Result<[u8; 32]> {
-    if let Ok(hex_key) = std::env::var("BOARDDO_SECRETS_KEY") {
-        let bytes = hex::decode(hex_key.trim())
-            .map_err(|_| anyhow::anyhow!("BOARDDO_SECRETS_KEY must be 64 hex characters"))?;
-        if bytes.len() != 32 {
-            anyhow::bail!("BOARDDO_SECRETS_KEY must decode to 32 bytes");
-        }
+const KEY_FILE: &str = "secrets.key";
+
+fn parse_hex_key(hex_key: &str) -> anyhow::Result<[u8; 32]> {
+    let bytes = hex::decode(hex_key.trim())
+        .map_err(|_| anyhow::anyhow!("secrets key must be 64 hex characters"))?;
+    if bytes.len() != 32 {
+        anyhow::bail!("secrets key must decode to 32 bytes");
+    }
+    let mut key = [0u8; 32];
+    key.copy_from_slice(&bytes);
+    Ok(key)
+}
+
+fn load_master_key(data_dir: &std::path::Path) -> anyhow::Result<[u8; 32]> {
+    if let Ok(hex_key) = std::env::var("BOARDDO_SECRETS_KEY")
+        && !hex_key.trim().is_empty()
+    {
+        return parse_hex_key(&hex_key);
+    }
+
+    let path = data_dir.join(KEY_FILE);
+    if path.exists() {
+        let raw = std::fs::read_to_string(&path)
+            .map_err(|e| anyhow::anyhow!("cannot read {}: {e}", path.display()))?;
+        return parse_hex_key(&raw);
+    }
+
+    if std::env::var("BOARDDO_ALLOW_DEV_KEY").as_deref() == Ok("1") {
+        tracing::warn!(
+            "BOARDDO_SECRETS_KEY unset and BOARDDO_ALLOW_DEV_KEY=1 — using deterministic local-dev key"
+        );
+        let mut hasher = Sha256::new();
+        hasher.update(b"boarddo-local-dev-secrets-v1");
+        let digest = hasher.finalize();
         let mut key = [0u8; 32];
-        key.copy_from_slice(&bytes);
+        key.copy_from_slice(&digest);
         return Ok(key);
     }
 
-    tracing::warn!(
-        "BOARDDO_SECRETS_KEY unset — using local-dev key. Set a 64-hex key for production."
+    // Generate a random master key once and persist it with 0600.
+    std::fs::create_dir_all(data_dir)
+        .map_err(|e| anyhow::anyhow!("cannot create data dir {}: {e}", data_dir.display()))?;
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    let encoded = hex::encode(bytes);
+    crate::auth::write_private(&path, encoded.as_bytes())
+        .map_err(|e| anyhow::anyhow!("cannot write {}: {e}", path.display()))?;
+    tracing::info!(
+        path = %path.display(),
+        "generated new secrets master key (mode 0600); back it up — secrets are unreadable without it"
     );
-    let mut hasher = Sha256::new();
-    hasher.update(b"boarddo-local-dev-secrets-v1");
-    let digest = hasher.finalize();
-    let mut key = [0u8; 32];
-    key.copy_from_slice(&digest);
-    Ok(key)
+    Ok(bytes)
 }
 
 /// Redact secret-looking fields from JSON before logging / WS / debugger export.
@@ -189,5 +225,32 @@ mod tests {
         assert_eq!(r["token"], "[REDACTED]");
         assert_eq!(r["headers"]["Authorization"], "[REDACTED]");
         assert_eq!(r["headers"]["X-Trace"], "1");
+    }
+
+    #[test]
+    fn master_key_is_generated_once_and_reused() {
+        let dir = std::env::temp_dir().join(format!("boarddo-key-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Make sure the env override does not interfere.
+        // SAFETY: tests in this module do not rely on these vars concurrently.
+        unsafe {
+            std::env::remove_var("BOARDDO_SECRETS_KEY");
+            std::env::remove_var("BOARDDO_ALLOW_DEV_KEY");
+        }
+        let first = load_master_key(&dir).unwrap();
+        let second = load_master_key(&dir).unwrap();
+        assert_eq!(first, second, "key must persist across restarts");
+        assert!(dir.join(KEY_FILE).exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join(KEY_FILE))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

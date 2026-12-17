@@ -40,6 +40,9 @@ pub struct ExecutionContext {
     /// Goal allowlists every node of this run is checked against right
     /// before it executes; `None` when no goal governs the run.
     pub tool_scope: Option<Arc<boarddo_shared::v2::ToolScope>>,
+    /// Cancelled by `RuntimeSupervisor::stop` (or a shutdown) to abort an
+    /// in-flight execution cooperatively.
+    pub cancel: tokio_util::sync::CancellationToken,
 }
 
 impl std::fmt::Debug for ExecutionContext {
@@ -93,7 +96,18 @@ impl ExecutionContext {
             ),
             journal: None,
             tool_scope: None,
+            cancel: tokio_util::sync::CancellationToken::new(),
         }
+    }
+
+    pub fn with_cancel(mut self, cancel: tokio_util::sync::CancellationToken) -> Self {
+        self.cancel = cancel;
+        self
+    }
+
+    /// True when the run has been asked to stop.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
     }
 
     pub fn with_tool_scope(mut self, scope: Option<Arc<boarddo_shared::v2::ToolScope>>) -> Self {

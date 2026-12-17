@@ -1,4 +1,4 @@
-import { request } from './client'
+import { request , withWsToken } from './client'
 import type {
   AgentApproval,
   AgentAuditEntry,
@@ -121,5 +121,5 @@ export function listAgentTemplates() {
 
 export function goalsWsUrl(): string {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${proto}//${window.location.host}/ws/goals`
+  return withWsToken(`${proto}//${window.location.host}/ws/goals`)
 }

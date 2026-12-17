@@ -24,11 +24,25 @@ pub struct ExecutionResult {
 /// Walks the workflow graph and runs nodes via the registry.
 pub struct Executor {
     registry: NodeRegistry,
+    /// Per-node output overrides keyed by node id (tests only).
+    node_stubs: HashMap<String, Value>,
 }
 
 impl Executor {
     pub fn new(registry: NodeRegistry) -> Self {
-        Self { registry }
+        Self {
+            registry,
+            node_stubs: HashMap::new(),
+        }
+    }
+
+    pub fn with_node_stubs(mut self, stubs: HashMap<String, Value>) -> Self {
+        self.node_stubs = stubs;
+        self
+    }
+
+    pub fn node_stubs(&self) -> &HashMap<String, Value> {
+        &self.node_stubs
     }
 
     pub async fn run(
@@ -174,6 +188,22 @@ impl Executor {
             if !executed.insert(node.id.clone()) {
                 continue;
             }
+            if ctx.is_cancelled() {
+                emit(
+                    on_event,
+                    ExecutionEvent::ExecutionCompleted {
+                        execution_id: ctx.execution_id,
+                        status: ExecutionStatus::Cancelled,
+                        error: Some("execution cancelled".into()),
+                    },
+                );
+                return ExecutionResult {
+                    status: ExecutionStatus::Cancelled,
+                    error: Some("execution cancelled".into()),
+                    node_executions,
+                    context: ctx,
+                };
+            }
 
             emit(
                 on_event,
@@ -281,16 +311,48 @@ impl Executor {
             let outcome = match settled {
                 Some(outcome) => outcome,
                 None => {
-                    let outcome =
-                        handler
-                            .execute(node, &mut ctx)
-                            .await
-                            .and_then(|output| match descriptor {
-                                Some(d) => boarddo_shared::v2::verify_result(d, &output.data)
-                                    .map(|()| output)
-                                    .map_err(|reason| format!("verification failed: {reason}")),
-                                None => Ok(output),
-                            });
+                    if let Some(stub) = self.node_stubs.get(&node.id) {
+                        node_executions.push(NodeExecution {
+                            id: node_exec_id,
+                            execution_id: ctx.execution_id,
+                            node_id: node.id.clone(),
+                            status: ExecutionStatus::Completed,
+                            input,
+                            output: Some(stub.clone()),
+                            error: None,
+                            started_at,
+                            finished_at: Some(Utc::now()),
+                            duration_ms: Some(timer.elapsed().as_millis() as u64),
+                        });
+                        ctx.set_node_output(&node.id, stub.clone());
+                        let out = NodeOutput::data(stub.clone());
+                        emit(
+                            on_event,
+                            ExecutionEvent::NodeCompleted {
+                                execution_id: ctx.execution_id,
+                                node_id: node.id.clone(),
+                                output: stub.clone(),
+                                duration_ms: timer.elapsed().as_millis() as u64,
+                            },
+                        );
+                        enqueue_next(&mut queue, &outgoing, &nodes, node, &out, &executed);
+                        continue;
+                    }
+                    // Cooperative cancellation: a run stopped via
+                    // `RuntimeSupervisor::stop` aborts the in-flight node and
+                    // never records a success.
+                    let cancel = ctx.cancel.clone();
+                    let outcome = tokio::select! {
+                        biased;
+                        _ = cancel.cancelled() => Err("execution cancelled".to_string()),
+                        result = handler.execute(node, &mut ctx) => result,
+                    }
+                    .and_then(|output| match descriptor {
+                        Some(d) => boarddo_shared::v2::verify_result(d, &output.data)
+                            .map(|()| output)
+                            .map_err(|reason| format!("verification failed: {reason}")),
+                        None => Ok(output),
+                    });
                     if let Some((journal, key)) = &guard {
                         let recorded = outcome
                             .as_ref()
@@ -362,16 +424,27 @@ impl Executor {
                     enqueue_next(&mut queue, &outgoing, &nodes, node, &output, &executed);
                 }
                 Err(err) => {
+                    let cancelled = ctx.is_cancelled();
+                    let status = if cancelled {
+                        ExecutionStatus::Cancelled
+                    } else {
+                        ExecutionStatus::Failed
+                    };
+                    let error = if cancelled {
+                        "execution cancelled".to_string()
+                    } else {
+                        err
+                    };
                     let duration_ms = timer.elapsed().as_millis() as u64;
                     let finished_at = Utc::now();
                     node_executions.push(NodeExecution {
                         id: node_exec_id,
                         execution_id: ctx.execution_id,
                         node_id: node.id.clone(),
-                        status: ExecutionStatus::Failed,
+                        status,
                         input,
                         output: None,
-                        error: Some(err.clone()),
+                        error: Some(error.clone()),
                         started_at,
                         finished_at: Some(finished_at),
                         duration_ms: Some(duration_ms),
@@ -381,20 +454,20 @@ impl Executor {
                         ExecutionEvent::NodeFailed {
                             execution_id: ctx.execution_id,
                             node_id: node.id.clone(),
-                            error: err.clone(),
+                            error: error.clone(),
                         },
                     );
                     emit(
                         on_event,
                         ExecutionEvent::ExecutionCompleted {
                             execution_id: ctx.execution_id,
-                            status: ExecutionStatus::Failed,
-                            error: Some(err.clone()),
+                            status,
+                            error: Some(error.clone()),
                         },
                     );
                     return ExecutionResult {
-                        status: ExecutionStatus::Failed,
-                        error: Some(err),
+                        status,
+                        error: Some(error),
                         node_executions,
                         context: ctx,
                     };
@@ -700,5 +773,63 @@ mod verification_tests {
             assert_eq!(r.status, ExecutionStatus::Completed, "{:?}", r.error);
         }
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    struct Slow;
+
+    #[async_trait]
+    impl NodeHandler for Slow {
+        fn type_id(&self) -> &'static str {
+            "http.request"
+        }
+        async fn execute(&self, _: &Node, _: &mut ExecutionContext) -> Result<NodeOutput, String> {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            Ok(NodeOutput::data(json!({ "status": 200 })))
+        }
+    }
+
+    #[tokio::test]
+    async fn cancellation_aborts_inflight_node_and_marks_run_cancelled() {
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let ctx = ExecutionContext::new(Uuid::now_v7(), Uuid::now_v7(), 1, empty_trigger())
+            .with_cancel(cancel.clone());
+        let trigger = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            trigger.cancel();
+        });
+        let started = std::time::Instant::now();
+        let r = run_in(
+            Arc::new(Slow),
+            node("a", "http.request", json!({ "url": "https://example.com" })),
+            ctx,
+        )
+        .await;
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "cancellation did not interrupt the in-flight node"
+        );
+        assert_eq!(r.status, ExecutionStatus::Cancelled);
+        assert_eq!(r.error.as_deref(), Some("execution cancelled"));
+        assert!(r.node_executions.iter().all(|n| n.node_id != "after"));
+        let a = exec(&r, "a");
+        assert_eq!(a.status, ExecutionStatus::Cancelled);
+        assert_eq!(a.error.as_deref(), Some("execution cancelled"));
+    }
+
+    #[tokio::test]
+    async fn pre_cancelled_token_stops_before_any_node_runs() {
+        let cancel = tokio_util::sync::CancellationToken::new();
+        cancel.cancel();
+        let ctx = ExecutionContext::new(Uuid::now_v7(), Uuid::now_v7(), 1, empty_trigger())
+            .with_cancel(cancel);
+        let r = run_in(
+            Arc::new(Slow),
+            node("a", "http.request", json!({ "url": "https://example.com" })),
+            ctx,
+        )
+        .await;
+        assert_eq!(r.status, ExecutionStatus::Cancelled);
+        assert!(r.node_executions.is_empty(), "{:?}", r.node_executions);
     }
 }

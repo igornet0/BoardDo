@@ -58,6 +58,7 @@ dotenvy = "0.15"
 dashmap = "6"
 parking_lot = "0.12"
 tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 
 # Async traits
 async-trait = "0.1"

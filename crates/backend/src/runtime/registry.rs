@@ -78,11 +78,48 @@ impl ScenarioRuntime {
 #[derive(Clone, Default)]
 pub struct RuntimeSupervisor {
     inner: Arc<RwLock<HashMap<Uuid, ScenarioRuntime>>>,
+    /// Cancellation tokens of in-flight executions, keyed by execution id.
+    /// `stop()` cancels every token of the workflow.
+    inflight: Arc<RwLock<HashMap<Uuid, tokio_util::sync::CancellationToken>>>,
 }
 
 impl RuntimeSupervisor {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Register the cancellation token of a freshly started execution.
+    pub fn register_execution(
+        &self,
+        execution_id: Uuid,
+        cancel: tokio_util::sync::CancellationToken,
+    ) {
+        self.inflight.write().insert(execution_id, cancel);
+    }
+
+    /// Cancel every in-flight execution (called on `stop()` / shutdown).
+    /// Returns the number of tokens that were signalled.
+    pub fn cancel_all(&self) -> usize {
+        let tokens: Vec<_> = self.inflight.read().values().cloned().collect();
+        let count = tokens.len();
+        for token in tokens {
+            token.cancel();
+        }
+        count
+    }
+
+    /// Cancel in-flight executions whose workflow is no longer armed.
+    pub fn cancel_for_workflow(&self, workflow_id: Uuid, executions: &[Uuid]) -> usize {
+        let mut map = self.inflight.write();
+        let mut count = 0;
+        for id in executions {
+            if let Some(token) = map.remove(id) {
+                token.cancel();
+                count += 1;
+            }
+        }
+        let _ = workflow_id;
+        count
     }
 
     pub fn snapshot(&self, workflow_id: Uuid, name: &str) -> RuntimeSnapshot {
@@ -208,6 +245,12 @@ impl RuntimeSupervisor {
                 rt.pending = None;
                 rt.in_flight = 0;
             }
+        }
+        // Cancel every in-flight execution of the runtime: nodes stop at the
+        // next checkpoint and the execution is recorded as `cancelled`.
+        let cancelled = self.cancel_all();
+        if cancelled > 0 {
+            info!(%workflow_id, cancelled, "runtime.cancelled_inflight");
         }
         if let Some(wf) = state.storage.get_workflow(workflow_id).await? {
             if wf.status == WorkflowStatus::Active {
@@ -379,6 +422,7 @@ impl RuntimeSupervisor {
     }
 
     pub fn on_execution_finished(&self, finished: ExecutionFinished) -> Option<RuntimeEvent> {
+        self.inflight.write().remove(&finished.execution_id);
         let mut map = self.inner.write();
         let Some(rt) = map.get_mut(&finished.workflow_id) else {
             return None;
@@ -743,5 +787,31 @@ mod tests {
         assert_eq!(snap.state, RuntimeState::Waiting);
         assert_eq!(snap.in_flight, 0);
         assert!(snap.next_run_at.is_some());
+    }
+
+    #[test]
+    fn supervisor_cancels_inflight_executions_on_stop() {
+        let supervisor = RuntimeSupervisor::new();
+        let a = Uuid::now_v7();
+        let b = Uuid::now_v7();
+        let ta = tokio_util::sync::CancellationToken::new();
+        let tb = tokio_util::sync::CancellationToken::new();
+        supervisor.register_execution(a, ta.clone());
+        supervisor.register_execution(b, tb.clone());
+        assert!(!ta.is_cancelled());
+        assert_eq!(supervisor.cancel_all(), 2);
+        assert!(ta.is_cancelled());
+        assert!(tb.is_cancelled());
+        // Finished executions drop their tokens.
+        let supervisor = RuntimeSupervisor::new();
+        let t = tokio_util::sync::CancellationToken::new();
+        supervisor.register_execution(a, t.clone());
+        supervisor.on_execution_finished(ExecutionFinished {
+            workflow_id: Uuid::now_v7(),
+            execution_id: a,
+            status: ExecutionStatus::Completed,
+        });
+        assert_eq!(supervisor.cancel_all(), 0);
+        assert!(!t.is_cancelled());
     }
 }

@@ -1,4 +1,4 @@
-import { request } from './client'
+import { request , withWsToken } from './client'
 import type {
   Objective,
   ObjectiveAssistRequest,
@@ -69,5 +69,5 @@ export function ensureItemScenario(id: string, itemId: string) {
 /** Same socket as campaigns; objective events carry `type: "objective_updated"`. */
 export function objectivesWsUrl(): string {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${proto}//${window.location.host}/ws/goals`
+  return withWsToken(`${proto}//${window.location.host}/ws/goals`)
 }

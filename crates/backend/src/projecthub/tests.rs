@@ -11,7 +11,9 @@ use boarddo_shared::v2::{ObjectiveItemStatus, ObjectiveStatus};
 use serde_json::{Value, json};
 
 use super::{PhClient, set_test_client};
-use crate::objectives::tests::{call, serve_api, test_state, wait_status};
+use crate::objectives::tests::{
+    OWNER_TEST_TOKEN, authed_client, call, serve_api, test_state, wait_status,
+};
 
 const PID: &str = "6f1c1a4e-8a5c-4a4e-9a51-1c2d3e4f5a6b";
 
@@ -142,7 +144,7 @@ async fn goal_task_items_live_in_projecthub_and_are_tracked() {
 
     let state = test_state().await;
     let api = serve_api(state.clone()).await;
-    let client = reqwest::Client::new();
+    let client = authed_client(OWNER_TEST_TOKEN);
     use reqwest::Method;
 
     let created = call(
@@ -267,7 +269,7 @@ async fn projecthub_nodes_and_project_context() {
 
     let state = test_state().await;
     let api = serve_api(state.clone()).await;
-    let client = reqwest::Client::new();
+    let client = authed_client(OWNER_TEST_TOKEN);
     use reqwest::Method;
 
     // Scenario: create a task by project *name*, then list the project's tasks.

@@ -32,9 +32,18 @@ function defaultLabel(typeId: string): string {
 
 const nodeTypes = { board: BoardNodeView }
 
-let idCounter = 1
+/**
+ * Id generator for new nodes/edges. Uses `crypto.randomUUID()` when
+ * available so ids created in different tabs/sessions never collide (the old
+ * module-level counter restarted at 1 on every page load and could duplicate
+ * ids of a loaded workflow).
+ */
 export function nextId(prefix: string) {
-  return `${prefix}_${idCounter++}`
+  const uuid =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().slice(0, 8)
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+  return `${prefix}_${uuid}`
 }
 
 export function workflowToFlow(
@@ -169,8 +178,8 @@ interface Props {
   selectedId: string | null
   runStatuses: Record<string, NonNullable<BoardNodeData['runStatus']>>
   nodeDurations?: Record<string, number>
-  onNodesChange: (nodes: BoardNode[]) => void
-  onEdgesChange: (edges: Edge[]) => void
+  onNodesChange: (nodes: BoardNode[], opts?: { recordHistory?: boolean }) => void
+  onEdgesChange: (edges: Edge[], opts?: { recordHistory?: boolean }) => void
   onSelect: (id: string | null) => void
   onAddAt: (item: PaletteItem, position: { x: number; y: number }) => void
   onAddConnected?: (
@@ -268,16 +277,26 @@ export function WorkflowCanvas({
     })
   }, [edges, runStatuses])
 
+  // Only structural changes (add/remove/replace) create an undo entry.
+  // Drag/select/dimension changes update state without polluting history.
   const handleNodesChange = useCallback(
     (changes: NodeChange<BoardNode>[]) => {
-      onNodesChange(applyNodeChanges(changes, nodes))
+      onNodesChange(applyNodeChanges(changes, nodes), {
+        recordHistory: changes.some(
+          (c) => c.type === 'add' || c.type === 'remove' || c.type === 'replace',
+        ),
+      })
     },
     [nodes, onNodesChange],
   )
 
   const handleEdgesChange = useCallback(
     (changes: EdgeChange<Edge>[]) => {
-      onEdgesChange(applyEdgeChanges(changes, edges))
+      onEdgesChange(applyEdgeChanges(changes, edges), {
+        recordHistory: changes.some(
+          (c) => c.type === 'add' || c.type === 'remove' || c.type === 'replace',
+        ),
+      })
     },
     [edges, onEdgesChange],
   )

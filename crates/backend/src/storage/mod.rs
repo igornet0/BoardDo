@@ -400,8 +400,11 @@ impl Storage {
             edges: req.edges,
         };
         let definition_json = serde_json::to_string(&definition)?;
-        let status = WorkflowStatus::Draft;
+        let status = req.status;
 
+        // One transaction: the workflow row, its first version and its
+        // schedules are committed together or not at all.
+        let mut tx = self.pool.begin().await?;
         sqlx::query(
             "INSERT INTO workflows (id, name, description, version, status, definition, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -414,11 +417,14 @@ impl Storage {
         .bind(&definition_json)
         .bind(now.to_rfc3339())
         .bind(now.to_rfc3339())
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
 
-        self.insert_version(id, version, &definition, now).await?;
-        self.sync_schedules(id, &definition, status).await?;
+        self.insert_version_tx(&mut tx, id, version, &definition, now)
+            .await?;
+        self.sync_schedules_tx(&mut tx, id, &definition, status)
+            .await?;
+        tx.commit().await?;
 
         Ok(WorkflowRecord {
             id,
@@ -450,6 +456,8 @@ impl Storage {
         };
         let definition_json = serde_json::to_string(&definition)?;
 
+        // One transaction: update + new version + schedules.
+        let mut tx = self.pool.begin().await?;
         sqlx::query(
             "UPDATE workflows SET name = ?, description = ?, version = ?, status = ?, definition = ?, updated_at = ?
              WHERE id = ?",
@@ -461,11 +469,14 @@ impl Storage {
         .bind(&definition_json)
         .bind(now.to_rfc3339())
         .bind(id.to_string())
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
 
-        self.insert_version(id, version, &definition, now).await?;
-        self.sync_schedules(id, &definition, req.status).await?;
+        self.insert_version_tx(&mut tx, id, version, &definition, now)
+            .await?;
+        self.sync_schedules_tx(&mut tx, id, &definition, req.status)
+            .await?;
+        tx.commit().await?;
 
         Ok(Some(WorkflowRecord {
             id,
@@ -489,14 +500,16 @@ impl Storage {
             None => return Ok(None),
         };
         let now = Utc::now();
+        let mut tx = self.pool.begin().await?;
         sqlx::query("UPDATE workflows SET status = ?, updated_at = ? WHERE id = ?")
             .bind(status_str(status))
             .bind(now.to_rfc3339())
             .bind(id.to_string())
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
-        self.sync_schedules(id, &existing.definition, status)
+        self.sync_schedules_tx(&mut tx, id, &existing.definition, status)
             .await?;
+        tx.commit().await?;
         Ok(Some(WorkflowRecord {
             status,
             updated_at: now,
@@ -529,8 +542,9 @@ impl Storage {
             .transpose()
     }
 
-    async fn insert_version(
+    async fn insert_version_tx(
         &self,
+        conn: &mut sqlx::SqliteConnection,
         workflow_id: Uuid,
         version: u32,
         definition: &WorkflowDefinition,
@@ -547,7 +561,7 @@ impl Storage {
         .bind(version as i64)
         .bind(definition_json)
         .bind(created_at.to_rfc3339())
-        .execute(&self.pool)
+        .execute(&mut *conn)
         .await?;
         Ok(())
     }
@@ -633,10 +647,15 @@ impl Storage {
             return Ok(());
         }
 
+        // Read-modify-write of the JSON entries array must be atomic: two
+        // concurrent appends would otherwise lose one update. `BEGIN
+        // IMMEDIATE` takes the write lock up front so the SELECT sees the
+        // latest committed entries.
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let row: Option<(String,)> =
             sqlx::query_as("SELECT entries FROM execution_changelogs WHERE execution_id = ?")
                 .bind(execution_id.to_string())
-                .fetch_optional(&self.pool)
+                .fetch_optional(&mut *tx)
                 .await?;
 
         let mut existing: Vec<ExecutionChangelogEntry> = match row {
@@ -664,7 +683,7 @@ impl Storage {
             .bind(error)
             .bind(finished_at)
             .bind(execution_id.to_string())
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
         } else {
             sqlx::query(
@@ -675,9 +694,10 @@ impl Storage {
             .bind(&entries_json)
             .bind(finished_at)
             .bind(execution_id.to_string())
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
         }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -764,8 +784,10 @@ impl Storage {
         let finished_at = Utc::now();
         let mut tx = self.pool.begin().await?;
         for ne in node_executions {
+            // Idempotent: a retried finish (e.g. after recovery) must not
+            // duplicate node rows or fail on the primary key.
             sqlx::query(
-                "INSERT INTO node_executions
+                "INSERT OR IGNORE INTO node_executions
                  (id, execution_id, node_id, status, input, output, error, started_at, finished_at, duration_ms)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
@@ -773,7 +795,10 @@ impl Storage {
             .bind(ne.execution_id.to_string())
             .bind(&ne.node_id)
             .bind(exec_status_str(ne.status))
-            .bind(serde_json::to_string(&ne.input)?)
+            // Inputs carry the trigger payload and upstream outputs, which may
+            // include credentials (Authorization headers, tokens, API keys).
+            // Never persist them in clear text.
+            .bind(serde_json::to_string(&crate::secrets::redact_value(&ne.input))?)
             .bind(ne.output.as_ref().map(serde_json::to_string).transpose()?)
             .bind(&ne.error)
             .bind(ne.started_at.to_rfc3339())
@@ -782,16 +807,52 @@ impl Storage {
             .execute(&mut *tx)
             .await?;
         }
-        sqlx::query("UPDATE executions SET status = ?, error = ?, finished_at = ? WHERE id = ?")
-            .bind(exec_status_str(status))
-            .bind(&error)
-            .bind(finished_at.to_rfc3339())
-            .bind(id.to_string())
-            .execute(&mut *tx)
-            .await?;
+        // Only a still-running execution can transition to a terminal status:
+        // a duplicate finish is a no-op (first terminal state wins).
+        sqlx::query(
+            "UPDATE executions SET status = ?, error = ?, finished_at = ?
+             WHERE id = ? AND status = ?",
+        )
+        .bind(exec_status_str(status))
+        .bind(&error)
+        .bind(finished_at.to_rfc3339())
+        .bind(id.to_string())
+        .bind(exec_status_str(ExecutionStatus::Running))
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
 
         Ok(())
+    }
+
+    /// Recover executions left `running` by a crashed/killed process.
+    ///
+    /// They can never finish on their own, so they are marked `failed` with
+    /// an explicit error. Returns the number of recovered rows.
+    pub async fn recover_running_executions(&self) -> anyhow::Result<u64> {
+        let now = Utc::now().to_rfc3339();
+        let result = sqlx::query(
+            "UPDATE executions
+             SET status = ?, error = COALESCE(error, 'interrupted by server restart'), finished_at = ?
+             WHERE status = ?",
+        )
+        .bind(exec_status_str(ExecutionStatus::Failed))
+        .bind(&now)
+        .bind(exec_status_str(ExecutionStatus::Running))
+        .execute(&self.pool)
+        .await?;
+        // Changelogs follow the same transition.
+        sqlx::query(
+            "UPDATE execution_changelogs
+             SET status = ?, error = COALESCE(error, 'interrupted by server restart'), finished_at = COALESCE(finished_at, ?)
+             WHERE status = ?",
+        )
+        .bind(exec_status_str(ExecutionStatus::Failed))
+        .bind(&now)
+        .bind(exec_status_str(ExecutionStatus::Running))
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected())
     }
 
     pub async fn list_executions(&self) -> anyhow::Result<Vec<Execution>> {
@@ -876,13 +937,27 @@ impl Storage {
         definition: &WorkflowDefinition,
         status: WorkflowStatus,
     ) -> anyhow::Result<()> {
+        let mut tx = self.pool.begin().await?;
+        self.sync_schedules_tx(&mut tx, workflow_id, definition, status)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn sync_schedules_tx(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        workflow_id: Uuid,
+        definition: &WorkflowDefinition,
+        status: WorkflowStatus,
+    ) -> anyhow::Result<()> {
         let now = Utc::now();
         let enabled = status == WorkflowStatus::Active;
 
         // Remove stale schedules for this workflow, then upsert current ones.
         sqlx::query("DELETE FROM workflow_schedules WHERE workflow_id = ?")
             .bind(workflow_id.to_string())
-            .execute(&self.pool)
+            .execute(&mut *conn)
             .await?;
 
         let schedules = match schedules_from_definition(definition) {
@@ -919,7 +994,7 @@ impl Storage {
             .bind(next.to_rfc3339())
             .bind(now.to_rfc3339())
             .bind(now.to_rfc3339())
-            .execute(&self.pool)
+            .execute(&mut *conn)
             .await?;
         }
 

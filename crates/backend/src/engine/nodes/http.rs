@@ -1,10 +1,151 @@
 use async_trait::async_trait;
+use boarddo_shared::v2::web::is_local_or_private_host;
+use boarddo_shared::v2::{WebPolicy, parse_http_url};
 use boarddo_shared::{Node, type_ids};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 use crate::engine::context::ExecutionContext;
 use crate::engine::registry::{NodeHandler, NodeOutput};
+
+/// Methods the `http.request` node may use under the default web policy.
+/// `WebPolicy::default()` only allows GET/HEAD (the `web.*` gateway), while
+/// a workflow HTTP node legitimately sends POST/PUT/PATCH/DELETE.
+fn http_node_policy() -> WebPolicy {
+    let mut policy = WebPolicy::default();
+    policy.allowed_methods = vec![
+        "GET".into(),
+        "HEAD".into(),
+        "POST".into(),
+        "PUT".into(),
+        "PATCH".into(),
+        "DELETE".into(),
+        "OPTIONS".into(),
+    ];
+    policy
+}
+
+/// Maximum redirects followed manually (each hop is policy-checked).
+const MAX_REDIRECTS: usize = 5;
+
+/// Apply the SSRF policy to a URL: scheme, host allow/deny lists, and
+/// literal local/private addresses (including IPv4-mapped IPv6, decimal and
+/// octal IPv4 forms).
+fn check_target_url(policy: &WebPolicy, url: &str) -> Result<(), String> {
+    policy
+        .check_url(url)
+        .map_err(|e| format!("http.request blocked: {e}"))?;
+    let parsed = parse_http_url(url).map_err(|e| format!("http.request blocked: {e}"))?;
+    let host = parsed.host.as_str();
+    if policy.allow_local_network {
+        return Ok(());
+    }
+    if is_local_or_private_host(host) {
+        return Err(format!(
+            "http.request blocked: local/private host `{host}` is not allowed"
+        ));
+    }
+    // Browsers (and some resolvers) accept numeric IPv4 aliases such as
+    // `2130706433`, `0x7f000001`, `0177.0.0.1`, `127.1`. Parse every form
+    // and reject non-public addresses.
+    if let Some(ip) = parse_numeric_host(host)
+        && !ip_is_public(ip)
+    {
+        return Err(format!(
+            "http.request blocked: non-public numeric host `{host}` is not allowed"
+        ));
+    }
+    Ok(())
+}
+
+/// Parse all inet_aton-style IPv4 forms: `a`, `a.b`, `a.b.c`, `a.b.c.d`
+/// with decimal, octal (`0...`) or hex (`0x...`) parts.
+fn parse_numeric_host(host: &str) -> Option<std::net::IpAddr> {
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return Some(ip);
+    }
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.is_empty() || parts.len() > 4 {
+        return None;
+    }
+    let mut nums = Vec::with_capacity(parts.len());
+    for p in &parts {
+        let n = if let Some(hex) = p.strip_prefix("0x").or_else(|| p.strip_prefix("0X")) {
+            u32::from_str_radix(if hex.is_empty() { "0" } else { hex }, 16).ok()?
+        } else if p.len() > 1 && p.starts_with('0') {
+            u32::from_str_radix(&p[1..], 8).ok()?
+        } else {
+            p.parse::<u32>().ok()?
+        };
+        nums.push(n);
+    }
+    let value = match nums.as_slice() {
+        [a] => *a,
+        [a, b] if *a <= 0xff && *b <= 0xffffff => (*a << 24) | *b,
+        [a, b, c] if *a <= 0xff && *b <= 0xff && *c <= 0xffff => (*a << 24) | (*b << 16) | *c,
+        [a, b, c, d] if *a <= 0xff && *b <= 0xff && *c <= 0xff && *d <= 0xff => {
+            (*a << 24) | (*b << 16) | (*c << 8) | *d
+        }
+        _ => return None,
+    };
+    Some(std::net::IpAddr::V4(std::net::Ipv4Addr::from(value)))
+}
+
+fn ip_is_public(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            !(v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || v4.octets()[0] == 0
+                || (v4.octets()[0] == 100 && (64..=127).contains(&v4.octets()[1])))
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return ip_is_public(std::net::IpAddr::V4(v4));
+            }
+            !(v6.is_loopback()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+                || v6.is_unspecified())
+        }
+    }
+}
+
+/// Resolve the host and reject if ANY resolved address is non-public
+/// (DNS rebinding protection: check the actual address that will be dialed).
+async fn check_resolved_addresses(
+    policy: &WebPolicy,
+    host: &str,
+    port: Option<u16>,
+) -> Result<(), String> {
+    if policy.allow_local_network {
+        return Ok(());
+    }
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return Ok(());
+    }
+    let port = port.unwrap_or(80);
+    let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|e| format!("http.request: DNS resolution failed for `{host}`: {e}"))?
+        .collect();
+    if addrs.is_empty() {
+        return Err(format!("http.request: `{host}` resolved to no addresses"));
+    }
+    for addr in &addrs {
+        if !ip_is_public(addr.ip()) {
+            return Err(format!(
+                "http.request blocked: `{host}` resolves to non-public address {}",
+                addr.ip()
+            ));
+        }
+    }
+    Ok(())
+}
 
 /// Outbound HTTP request node.
 ///
@@ -128,8 +269,16 @@ impl NodeHandler for HttpRequestNode {
         let auth_raw = node.config.get("auth").cloned().or(conn_auth);
         let auth_header = resolve_auth(ctx, auth_raw.as_ref())?;
 
+        let policy = http_node_policy();
+        check_target_url(&policy, &url)?;
+        let parsed = parse_http_url(&url).map_err(|e| format!("http.request: {e}"))?;
+        check_resolved_addresses(&policy, &parsed.host, parsed.port).await?;
+
+        // Redirects are followed manually so every hop is policy-checked
+        // (a public URL must not redirect to 169.254.169.254 / localhost).
         let client = reqwest::Client::builder()
             .timeout(Duration::from_millis(timeout_ms))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| format!("http.request: client error: {e}"))?;
 
@@ -139,6 +288,7 @@ impl NodeHandler for HttpRequestNode {
             attempts += 1;
             match perform_request(
                 &client,
+                &policy,
                 &method,
                 &url,
                 &headers,
@@ -170,6 +320,7 @@ impl NodeHandler for HttpRequestNode {
 
 async fn perform_request(
     client: &reqwest::Client,
+    policy: &WebPolicy,
     method: &str,
     url: &str,
     headers: &[(String, String)],
@@ -180,58 +331,126 @@ async fn perform_request(
     let method = reqwest::Method::from_bytes(method.as_bytes())
         .map_err(|_| format!("http.request: unsupported method `{method}`"))?;
 
-    let mut req = client.request(method, url);
-    for (k, v) in query {
-        req = req.query(&[(k.as_str(), v.as_str())]);
-    }
-    for (k, v) in headers {
-        req = req.header(k.as_str(), v.as_str());
-    }
-    if let Some(auth) = auth_header {
-        req = req.header(reqwest::header::AUTHORIZATION, auth);
-    }
-    if let Some(b) = body {
-        req = req.json(b);
-    }
+    let mut current_url = url.to_string();
+    let mut query = query.to_vec();
 
-    let response = req
-        .send()
-        .await
-        .map_err(|e| format!("request error: {e}"))?;
+    for hop in 0..=MAX_REDIRECTS {
+        check_target_url(policy, &current_url)?;
+        let parsed = parse_http_url(&current_url).map_err(|e| format!("http.request: {e}"))?;
+        check_resolved_addresses(policy, &parsed.host, parsed.port).await?;
 
-    let status = response.status().as_u16();
-    let header_map: serde_json::Map<String, Value> = response
-        .headers()
-        .iter()
-        .filter_map(|(k, v)| {
-            v.to_str()
+        let mut req = client.request(method.clone(), &current_url);
+        for (k, v) in &query {
+            req = req.query(&[(k.as_str(), v.as_str())]);
+        }
+        for (k, v) in headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        if let Some(auth) = auth_header {
+            req = req.header(reqwest::header::AUTHORIZATION, auth);
+        }
+        if let Some(b) = body {
+            req = req.json(b);
+        }
+
+        let response = req
+            .send()
+            .await
+            .map_err(|e| format!("request error: {e}"))?;
+
+        let status = response.status().as_u16();
+
+        // Manual redirect handling with policy checks per hop.
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            let location = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| format!("HTTP {status}: redirect without Location header"))?;
+            let next = resolve_redirect(&current_url, location);
+            check_target_url(policy, &next)?;
+            if hop == MAX_REDIRECTS {
+                return Err(format!(
+                    "http.request: too many redirects (max {MAX_REDIRECTS})"
+                ));
+            }
+            // Do not forward credentials across origins.
+            let same_origin = parse_http_url(&current_url)
                 .ok()
-                .map(|s| (k.to_string(), Value::String(s.to_string())))
-        })
-        .collect();
+                .zip(parse_http_url(&next).ok())
+                .is_some_and(|(a, b)| a.host == b.host && a.port == b.port && a.scheme == b.scheme);
+            if !same_origin {
+                return Err(format!(
+                    "http.request blocked: redirect to a different origin ({next}) is not allowed with credentials"
+                ));
+            }
+            current_url = next;
+            query.clear();
+            continue;
+        }
 
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| format!("read body error: {e}"))?;
+        let header_map: serde_json::Map<String, Value> = response
+            .headers()
+            .iter()
+            .filter_map(|(k, v)| {
+                v.to_str()
+                    .ok()
+                    .map(|s| (k.to_string(), Value::String(s.to_string())))
+            })
+            .collect();
 
-    let body_value = if bytes.is_empty() {
-        Value::Null
-    } else if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
-        v
-    } else {
-        Value::String(String::from_utf8_lossy(&bytes).into_owned())
-    };
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|e| format!("read body error: {e}"))?;
 
-    if status >= 400 {
-        return Err(format!("HTTP {status}: {body_value}"));
+        let body_value = if bytes.is_empty() {
+            Value::Null
+        } else if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+            v
+        } else {
+            Value::String(String::from_utf8_lossy(&bytes).into_owned())
+        };
+
+        if status >= 400 {
+            // Do not echo full upstream bodies (may contain secrets / large HTML).
+            let redacted = crate::secrets::redact_value(&body_value).to_string();
+            let mut snippet = redacted;
+            if snippet.chars().count() > 300 {
+                snippet = snippet.chars().take(300).collect::<String>() + "…";
+            }
+            return Err(format!("HTTP {status}: {snippet}"));
+        }
+
+        return Ok(json!({
+            "status": status,
+            "headers": header_map,
+            "body": body_value,
+        }));
     }
+    Err("http.request: too many redirects".into())
+}
 
-    Ok(json!({
-        "status": status,
-        "headers": header_map,
-        "body": body_value,
-    }))
+/// Resolve a `Location` header against the current URL (absolute or relative).
+fn resolve_redirect(base: &str, location: &str) -> String {
+    if location.starts_with("http://") || location.starts_with("https://") {
+        return location.to_string();
+    }
+    let (scheme, rest) = base.split_once("://").unwrap_or(("https", base));
+    let (authority, path_rest) = match rest.split_once('/') {
+        Some((a, p)) => (a, format!("/{p}")),
+        None => (rest, String::new()),
+    };
+    if let Some(proto_relative) = location.strip_prefix("//") {
+        format!("{scheme}://{proto_relative}")
+    } else if location.starts_with('/') {
+        format!("{scheme}://{authority}{location}")
+    } else {
+        let dir = path_rest.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
+        format!("{scheme}://{authority}{dir}/{location}")
+    }
 }
 
 fn resolve_string_map(
@@ -372,5 +591,68 @@ fn value_to_string(v: &Value) -> String {
         Value::String(s) => s.clone(),
         Value::Null => String::new(),
         other => other.to_string().trim_matches('"').to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_local_private_and_metadata_targets() {
+        let policy = http_node_policy();
+        for url in [
+            "http://localhost:8080/admin",
+            "http://127.0.0.1/",
+            "http://127.0.0.1:6379/",
+            "http://[::1]/",
+            "http://10.0.0.1/",
+            "http://192.168.1.1/",
+            "http://172.16.0.1/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[fd00::1]/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://2130706433/",
+            "http://0x7f000001/",
+            "http://0177.0.0.1/",
+            "http://127.1/",
+            "file:///etc/passwd",
+            "gopher://127.0.0.1:6379/_INFO",
+        ] {
+            assert!(
+                check_target_url(&policy, url).is_err(),
+                "{url} must be blocked"
+            );
+        }
+        for url in [
+            "https://api.example.com/v1/items",
+            "http://93.184.216.34/",
+            "https://example.com:8443/path",
+        ] {
+            assert!(
+                check_target_url(&policy, url).is_ok(),
+                "{url} must be allowed"
+            );
+        }
+    }
+
+    #[test]
+    fn redirect_resolution_and_relative_forms() {
+        assert_eq!(
+            resolve_redirect("https://a.example/x/y", "https://b.example/z"),
+            "https://b.example/z"
+        );
+        assert_eq!(
+            resolve_redirect("https://a.example/x/y", "/z"),
+            "https://a.example/z"
+        );
+        assert_eq!(
+            resolve_redirect("https://a.example/x/y", "z"),
+            "https://a.example/x/z"
+        );
+        assert_eq!(
+            resolve_redirect("https://a.example/x/y", "//b.example/z"),
+            "https://b.example/z"
+        );
     }
 }

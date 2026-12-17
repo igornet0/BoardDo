@@ -555,6 +555,7 @@ async fn risk_fixture_with(
         .create_workflow(CreateWorkflowRequest {
             name: "risky".into(),
             description: String::new(),
+            status: Default::default(),
             nodes: vec![
                 node("t", "trigger.manual", json!({})),
                 node("cmd", "projecthub.command", json!({ "command": "noop" })),
@@ -1022,6 +1023,7 @@ async fn named_tool_fixture() -> (
         .create_workflow(CreateWorkflowRequest {
             name: "nested-tool".into(),
             description: String::new(),
+            status: Default::default(),
             nodes: vec![
                 node("t", "trigger.manual", json!({})),
                 node("inner", "tool.run", json!({ "tool_name": "other_tool" })),

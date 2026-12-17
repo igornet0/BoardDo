@@ -68,7 +68,11 @@ async fn list_external_spend(
 }
 
 fn internal(e: anyhow::Error) -> ApiError {
-    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    tracing::error!(error = %e, "internal error");
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal server error".to_string(),
+    )
 }
 
 async fn goal_report(

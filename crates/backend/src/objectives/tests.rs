@@ -246,7 +246,7 @@ async fn setup() -> (
     let state = test_state().await;
     let (claude_url, seen) = mock_claude().await;
     let api = serve_api(state.clone()).await;
-    let client = reqwest::Client::new();
+    let client = authed_client(OWNER_TEST_TOKEN);
     let conn = call(
         &client,
         reqwest::Method::POST,
@@ -474,6 +474,7 @@ async fn failed_item_stops_run_and_retry_recovers() {
         .create_workflow(boarddo_shared::CreateWorkflowRequest {
             name: "broken".into(),
             description: String::new(),
+            status: Default::default(),
             nodes: vec![
                 boarddo_shared::Node {
                     id: "trigger".into(),

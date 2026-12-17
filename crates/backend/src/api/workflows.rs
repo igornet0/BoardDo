@@ -21,11 +21,28 @@ pub async fn list(
         .map_err(internal)
 }
 
+/// Does the node list contain a `trigger.webhook` node?
+fn has_webhook_trigger(nodes: &[boarddo_shared::Node]) -> bool {
+    nodes
+        .iter()
+        .any(|n| n.type_id == boarddo_shared::type_ids::TRIGGER_WEBHOOK)
+}
+
 pub async fn create(
     State(state): State<SharedState>,
     Json(req): Json<CreateWorkflowRequest>,
 ) -> Result<(StatusCode, Json<WorkflowRecord>), (StatusCode, String)> {
+    let has_webhook = has_webhook_trigger(&req.nodes);
     let record = state.storage.create_workflow(req).await.map_err(internal)?;
+    if has_webhook {
+        let secret = state.ensure_webhook_secret(record.id);
+        tracing::info!(
+            workflow_id = %record.id,
+            "webhook secret provisioned; send X-Webhook-Secret header to POST /api/webhooks/{}",
+            record.id
+        );
+        let _ = secret;
+    }
     Ok((StatusCode::CREATED, Json(record)))
 }
 
@@ -44,6 +61,7 @@ pub async fn update(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateWorkflowRequest>,
 ) -> Result<Json<WorkflowRecord>, (StatusCode, String)> {
+    let has_webhook = has_webhook_trigger(&req.nodes);
     match state
         .storage
         .update_workflow(id, req)
@@ -51,6 +69,9 @@ pub async fn update(
         .map_err(internal)?
     {
         Some(wf) => {
+            if has_webhook {
+                let _ = state.ensure_webhook_secret(wf.id);
+            }
             if let Err(err) = state.runtime.sync_workflow(&state, &wf).await {
                 tracing::warn!(error = %err, workflow_id = %wf.id, "runtime.sync_after_update");
             }
@@ -142,5 +163,8 @@ pub async fn list_schedules(
 
 fn internal(err: anyhow::Error) -> (StatusCode, String) {
     tracing::error!(error = %err, "internal error");
-    (StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal server error".to_string(),
+    )
 }

@@ -147,6 +147,7 @@ pub fn build_definition(
     CreateWorkflowRequest {
         name: scenario_name(o, item),
         description: format!("{}\n\nobjective:{}/{}", item.title, o.id, item.id),
+        status: Default::default(),
         nodes,
         edges,
     }

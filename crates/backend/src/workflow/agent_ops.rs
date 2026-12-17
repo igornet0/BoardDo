@@ -289,6 +289,7 @@ pub async fn create_workflow(
         .create_workflow(CreateWorkflowRequest {
             name,
             description,
+            status: Default::default(),
             nodes: definition.nodes,
             edges: definition.edges,
         })

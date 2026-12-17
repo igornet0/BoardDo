@@ -171,6 +171,10 @@ pub async fn fire_execution(
     }
 
     let execution_id = Uuid::now_v7();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    state
+        .runtime
+        .register_execution(execution_id, cancel.clone());
     state
         .storage
         .create_execution(
@@ -234,7 +238,7 @@ pub async fn fire_execution(
         });
 
         let result = engine
-            .execute_scoped(
+            .execute_cancellable(
                 execution_id,
                 workflow_id,
                 workflow_version,
@@ -242,6 +246,7 @@ pub async fn fire_execution(
                 trigger.clone(),
                 Some(&source),
                 tool_scope,
+                Some(cancel),
                 Some(&sink),
             )
             .await;
